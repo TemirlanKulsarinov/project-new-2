@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 
 const publicPaths = new Set(["/login", "/register", "/auth/callback"]);
@@ -34,7 +35,7 @@ export async function proxy(request: NextRequest) {
   });
 
   const { data, error } = await supabase.auth.getUser();
-  if (error) {
+  if (error && !isAuthSessionMissingError(error)) {
     return new NextResponse("Не удалось проверить сессию. Попробуйте обновить страницу.", { status: 503 });
   }
 

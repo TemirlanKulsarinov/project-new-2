@@ -6,29 +6,28 @@
 в лайках. Личность автора, его аватар и профиль скрыты, пока пост не наберёт нужное число лайков.
 Автор может исправить заголовок и текст в течение 15 минут после публикации.
 
-## Запуск
+## Локальная проверка
+
+Запустите Docker Desktop и установите [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started#installing-the-supabase-cli). На Mac с Homebrew CLI устанавливается командой `brew install supabase/tap/supabase`.
 
 ```bash
-npm install
+npm ci
+npm run dev:local
 ```
 
-Для входа нужен проект Supabase:
+Команда запускает локальный Supabase, применяет миграции при создании базы и передаёт сайту URL и публичный ключ. Первый запуск скачивает образы Docker. Файл `.env.local` для этого режима не требуется.
 
-1. Создайте проект Supabase и включите провайдер **Email** в настройках Authentication.
-2. Скопируйте `.env.example` в `.env.local` и укажите Project URL и публичный ключ Supabase.
-3. Выполните `supabase/migrations/202612040001_create_profiles.sql` в SQL Editor проекта Supabase.
-4. В настройках Authentication добавьте `http://localhost:3000/auth/callback` в список Redirect URLs.
-5. Перезапустите Next.js после изменения `.env.local`.
-6. Если нужен модератор, назначьте роль из SQL Editor: `update public.profiles set role = 'moderator' where username = 'your_username';`.
+Откройте [регистрацию](http://localhost:3000/register). Достаточно любого тестового email и пароля от восьми символов. Подтверждение email отключено только для локального Supabase. Локальную базу можно посмотреть в [Supabase Studio](http://localhost:54323). Для остановки базы выполните `supabase stop` в этой же папке.
 
-После этого откройте `/register`, создайте аккаунт и подтвердите email, если Supabase запросит подтверждение.
-Не используйте `service_role` key в браузере или в `NEXT_PUBLIC_*`.
+Чтобы назначить роль в локальном Studio, выполните следующий SQL после регистрации:
 
-```bash
-npm run dev
+```sql
+update public.profiles set role = 'moderator' where username = 'your_username';
 ```
 
-Откройте http://localhost:3000.
+## Запуск с облачным Supabase
+
+Укажите URL и публичный ключ своего проекта в `.env.local` и запустите `npm run dev`. В проекте Supabase должен быть включён Email-вход. Для новой базы примените миграцию из `supabase/migrations/` через SQL Editor или Supabase CLI с доступом к проекту. В настройках Authentication добавьте URL приложения и `/auth/callback` в список разрешённых адресов перенаправления. Держите служебные ключи на сервере.
 
 ## Страницы (у каждой своя ссылка)
 
