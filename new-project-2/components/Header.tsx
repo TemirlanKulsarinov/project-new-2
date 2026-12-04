@@ -1,7 +1,7 @@
 "use client";
 import React, { useCallback, useContext, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { AppContext, FEED_PREFS_KEY } from "@/context/AppContext";
 import Avatar from "@/components/Avatar";
 import VerifiedBadge from "@/components/VerifiedBadge";
@@ -15,10 +15,9 @@ const iconBtn =
 
 export default function Header() {
   const {
-    ready, authStatus, posts, accountReports, currentUser, isModerator, theme, toggleTheme, resetData, signOut,
+    ready, users, posts, accountReports, currentUser, isModerator, theme, toggleTheme, resetData, switchAccount,
   } = useContext(AppContext);
   const pathname = usePathname();
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
@@ -102,17 +101,8 @@ export default function Header() {
             </span>
           </button>
 
-          {!ready || authStatus === "loading" ? (
+          {!ready ? (
             <div className="w-28 h-10 rounded-full bg-gray-100 dark:bg-neutral-800 animate-pulse" />
-          ) : authStatus !== "authenticated" ? (
-            <div className="flex items-center gap-2">
-              <Link href="/login" className="rounded-full px-3 py-2 text-sm font-bold text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-neutral-800">
-                Войти
-              </Link>
-              <Link href="/register" className="rounded-full bg-purple-600 px-4 py-2 text-sm font-bold text-white hover:bg-purple-700">
-                Регистрация
-              </Link>
-            </div>
           ) : (
             <>
               <Link href="/new" aria-label="Создать пост" title="Создать пост" className={iconBtn}>
@@ -226,18 +216,25 @@ export default function Header() {
                       </Link>
                     )}
 
+                    <div className="border-t border-gray-100 px-4 py-2 text-xs font-semibold text-gray-500 dark:border-neutral-800 dark:text-neutral-400">
+                      Локальные профили
+                    </div>
+                    <ul className="max-h-48 overflow-y-auto">
+                      {Object.values(users).map((user) => (
+                        <li key={user.id}>
+                          <button
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={user.id === currentUser.id}
+                            onClick={() => { switchAccount(user.id); close(); }}
+                            className="w-full px-4 py-2 text-left text-sm hover:bg-gray-50 aria-checked:font-bold dark:hover:bg-neutral-800"
+                          >
+                            @{user.username}{user.role === "moderator" ? " · Модератор" : ""}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                     <div className="border-t border-gray-100 dark:border-neutral-800">
-                      <button
-                        role="menuitem"
-                        onClick={async () => {
-                          await signOut();
-                          close();
-                          router.replace("/login");
-                        }}
-                        className="w-full px-4 py-3 text-left text-sm font-semibold text-sky-600 dark:text-sky-400 hover:bg-gray-50 dark:hover:bg-neutral-800 transition"
-                      >
-                        Выйти из аккаунта
-                      </button>
                       <button
                         role="menuitem"
                         onClick={() => {

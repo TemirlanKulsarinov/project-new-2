@@ -6,12 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
-    "dev:local": "node scripts/dev-local.mjs"
+    "lint": "eslint"
   },
   "dependencies": {
-    "@supabase/ssr": "^0.12.7",
-    "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/postcss": "^4.3.3",
     "next": "16.4.3",
     "postcss": "^8.5.32",

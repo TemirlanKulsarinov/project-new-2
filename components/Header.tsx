@@ -255,14 +255,6 @@ export default function Header() {
                     </ul>
 
                     <div className="border-t border-gray-100 dark:border-neutral-800">
-                      <Link
-                        role="menuitem"
-                        href="/register"
-                        onClick={close}
-                        className="block px-4 py-3 text-sm font-semibold text-sky-600 dark:text-sky-400 hover:bg-gray-50 dark:hover:bg-neutral-800 transition"
-                      >
-                        + Создать аккаунт
-                      </Link>
                       <button
                         role="menuitem"
                         onClick={() => {
