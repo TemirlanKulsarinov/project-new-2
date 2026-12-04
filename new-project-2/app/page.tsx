@@ -2,6 +2,8 @@
 import React, { useState, useContext, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { AppContext, FEED_PREFS_KEY, INTRO_KEY } from "@/context/AppContext";
+import Avatar from "@/components/Avatar";
+import { FEED_ROTATION_KEY, PERIODS, postsInPeriod, rankAuthors, type TrendPeriod } from "@/lib/trends";
 import PostCard from "@/components/PostCard";
 import PostSkeleton from "@/components/PostSkeleton";
 import { cardClass } from "@/lib/ui";
@@ -20,43 +22,59 @@ const PAGE_SIZE = 8;
 
 // Главная страница: лента постов (адрес /)
 export default function FeedPage() {
-  const { ready, posts, users, isModerator, followingIds, blockedUserIds, blockedByUserIds } = useContext(AppContext);
+  const { ready, posts, users, currentUser, isModerator, followingIds, blockedUserIds, blockedByUserIds } = useContext(AppContext);
 
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("all");
   const [sort, setSort] = useState<Sort>("new");
+  const [period, setPeriod] = useState<TrendPeriod>("week");
+  const [rotation, setRotation] = useState(0);
+  const [now, setNow] = useState<Date | null>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
-  // Вкладка и сортировка запоминаются в localStorage
+  // Вкладка и сортировка запоминаются в localStorage.
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(FEED_PREFS_KEY);
-      if (raw) {
-        const p = JSON.parse(raw) as { tab?: Tab; sort?: Sort };
-        if (p.tab && TABS.some((t) => t.id === p.tab)) setTab(p.tab);
-        if (p.sort && SORTS.includes(p.sort)) setSort(p.sort);
-      }
-    } catch {}
-    setPrefsLoaded(true);
+    const restore = window.setTimeout(() => {
+      setNow(new Date());
+      try {
+        setRotation(Number(sessionStorage.getItem(FEED_ROTATION_KEY)) || 0);
+        const raw = localStorage.getItem(FEED_PREFS_KEY);
+        if (raw) {
+          const p = JSON.parse(raw) as { tab?: Tab; sort?: Sort; period?: TrendPeriod };
+          if (p.tab && TABS.some((t) => t.id === p.tab)) setTab(p.tab);
+          if (p.period && PERIODS.some((option) => option.id === p.period)) setPeriod(p.period);
+          if (p.sort && SORTS.includes(p.sort)) setSort(p.sort);
+        }
+      } catch {}
+      setPrefsLoaded(true);
+    }, 0);
+    const tick = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => {
+      window.clearTimeout(restore);
+      window.clearInterval(tick);
+    };
   }, []);
 
   useEffect(() => {
     if (!prefsLoaded) return;
     try {
-      localStorage.setItem(FEED_PREFS_KEY, JSON.stringify({ tab, sort }));
+      localStorage.setItem(FEED_PREFS_KEY, JSON.stringify({ tab, sort, period }));
     } catch {}
-  }, [tab, sort, prefsLoaded]);
+  }, [tab, sort, period, prefsLoaded]);
 
   // Подсказка «как это работает» показывается один раз
   const [introHidden, setIntroHidden] = useState(true);
   useEffect(() => {
-    try {
-      setIntroHidden(localStorage.getItem(INTRO_KEY) === "1");
-    } catch {
-      setIntroHidden(false);
-    }
+    const restore = window.setTimeout(() => {
+      try {
+        setIntroHidden(localStorage.getItem(INTRO_KEY) === "1");
+      } catch {
+        setIntroHidden(false);
+      }
+    }, 0);
+    return () => window.clearTimeout(restore);
   }, []);
   const hideIntro = () => {
     setIntroHidden(true);
@@ -65,10 +83,25 @@ export default function FeedPage() {
     } catch {}
   };
 
-  const visiblePosts = useMemo(() => {
-    let list = posts.filter(
-      (post) => !blockedUserIds.includes(post.userId) && !blockedByUserIds.includes(post.userId)
+  const availablePosts = useMemo(() => posts.filter(
+    (post) => !blockedUserIds.includes(post.userId) && !blockedByUserIds.includes(post.userId)
+  ), [posts, blockedUserIds, blockedByUserIds]);
+  const recommendations = useMemo(() => {
+    const publicPosts = availablePosts.filter((post) => !post.isAnonymous && post.userId !== currentUser.id);
+    const trending = now ? rankAuthors(postsInPeriod(publicPosts, "month", now)).filter((author) => author.score > 0) : [];
+    const followed = followingIds.filter((id) =>
+      id !== currentUser.id && !blockedUserIds.includes(id) && !blockedByUserIds.includes(id)
     );
+    return [...new Set([...trending.map((author) => author.userId).slice(0, 3), ...followed.slice(0, 3)])]
+      .filter((id) => users[id])
+      .map((id) => ({
+        user: users[id], trending: trending.some((author) => author.userId === id && author.score > 0),
+        following: followed.includes(id),
+      }));
+  }, [availablePosts, now, followingIds, users, currentUser.id, blockedUserIds, blockedByUserIds]);
+
+  const visiblePosts = useMemo(() => {
+    let list = availablePosts;
     if (tab === "following") {
       list = list.filter((p) => !p.isAnonymous && followingIds.includes(p.userId));
     } else if (tab === "anon") {
@@ -89,12 +122,16 @@ export default function FeedPage() {
       });
     }
 
-    const sorted = [...list];
+    const sorted = sort === "popular" && now ? postsInPeriod(list, period, now) : [...list];
     if (sort === "new") sorted.sort((a, b) => b.createdAt - a.createdAt);
-    if (sort === "popular") sorted.sort((a, b) => b.likes - a.likes);
+    if (sort === "popular") sorted.sort((a, b) => b.likes - a.likes || b.createdAt - a.createdAt);
     if (sort === "discussed") sorted.sort((a, b) => b.comments.length - a.comments.length);
+    if (sort === "new" && tab === "all" && !q && sorted.length > 1) {
+      const offset = rotation % sorted.length;
+      return [...sorted.slice(offset), ...sorted.slice(0, offset)];
+    }
     return sorted;
-  }, [posts, tab, query, sort, users, isModerator, followingIds, blockedUserIds, blockedByUserIds]);
+  }, [availablePosts, tab, query, sort, users, isModerator, followingIds, now, period, rotation]);
 
   useEffect(() => {
     const sentinel = loadMoreRef.current;
@@ -189,7 +226,7 @@ export default function FeedPage() {
             Сортировка
             <select
               value={sort}
-              onChange={(e) => setSort(e.target.value as Sort)}
+              onChange={(e) => { setSort(e.target.value as Sort); setLimit(PAGE_SIZE); }}
               className="bg-gray-100 dark:bg-neutral-900 text-black dark:text-white rounded-full px-3 py-1.5 text-sm font-semibold outline-none cursor-pointer"
             >
               <option value="new">Новые</option>
@@ -197,8 +234,37 @@ export default function FeedPage() {
               <option value="discussed">Обсуждаемые</option>
             </select>
           </label>
+          {sort === "popular" && (
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-neutral-400">
+              Период
+              <select value={period} onChange={(e) => { setPeriod(e.target.value as TrendPeriod); setLimit(PAGE_SIZE); }}
+                className="rounded-full bg-gray-100 px-3 py-1.5 font-semibold text-black dark:bg-neutral-900 dark:text-white">
+                {PERIODS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+              </select>
+            </label>
+          )}
         </div>
       </div>
+
+      {ready && recommendations.length > 0 && (
+        <section className="border-b border-gray-200 px-5 py-4 dark:border-neutral-800">
+          <h2 className="mb-3 text-sm font-bold">Авторы для вас</h2>
+          <div className="flex gap-3 overflow-x-auto pb-1">
+            {recommendations.map(({ user, trending, following }) => (
+              <Link key={user.id} href={`/u/${user.username}`}
+                className="flex shrink-0 items-center gap-2 rounded-xl border border-gray-200 px-3 py-2 hover:border-purple-500 dark:border-neutral-800">
+                <Avatar src={user.image} sizeClass="h-8 w-8" />
+                <span className="text-sm font-semibold">
+                  @{user.username}
+                  <span className="block text-xs font-normal text-gray-500 dark:text-neutral-400">
+                    {following ? (trending ? "Подписка · В тренде" : "Подписка") : "В тренде"}
+                  </span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="flex flex-col">
         {!ready && (
@@ -218,7 +284,9 @@ export default function FeedPage() {
                   : "У авторов, на которых вы подписаны, пока нет раскрытых постов."
                 : filtered
                   ? "Ничего не найдено. Попробуйте изменить поиск или фильтр."
-                  : "В ленте пока пусто. Опубликуйте первый пост."}
+                  : sort === "popular"
+                    ? "За выбранный период публикаций нет."
+                    : "В ленте пока пусто. Опубликуйте первый пост."}
             </p>
             {tab === "following" && !query && followingIds.length === 0 ? (
               <Link href="/following" className="inline-block text-sm font-bold px-5 py-2 rounded-full bg-black dark:bg-white text-white dark:text-black">

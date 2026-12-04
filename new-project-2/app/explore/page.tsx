@@ -7,15 +7,8 @@ import FollowButton from "@/components/FollowButton";
 import PostCard from "@/components/PostCard";
 import BackBar from "@/components/BackBar";
 import { cardClass } from "@/lib/ui";
+import { TOPICS, rankTopics, trendScore } from "@/lib/trends";
 import { plural } from "@/lib/format";
-
-const TOPICS = [
-  { name: "Работа и карьера", terms: ["работ", "дедлайн", "проект", "стартап", "команд", "собесед", "задач", "встреч"] },
-  { name: "Дизайн и UX", terms: ["дизайн", "дизайнер", "макет", "интерфейс", "кнопк", "шрифт", "прототип", "пользоват"] },
-  { name: "Технологии", terms: ["модель", "данн", "код", "react", "next", "программ", "баг", "метрик"] },
-  { name: "Город и поездки", terms: ["город", "путешеств", "астан", "алмат", "поезд", "прогул", "стран"] },
-  { name: "Музыка и культура", terms: ["музык", "трек", "бит", "альбом", "звук", "сэмпл", "книг"] },
-];
 
 type ExploreTab = "posts" | "people";
 
@@ -35,13 +28,7 @@ export default function ExplorePage() {
     [posts, blockedUserIds, blockedByUserIds]
   );
   const topics = useMemo(
-    () => TOPICS.map((topic) => ({
-      ...topic,
-      count: availablePosts.filter((post) => {
-        const text = `${post.title} ${post.body}`.toLowerCase();
-        return topic.terms.some((term) => text.includes(term));
-      }).length,
-    })).sort((a, b) => b.count - a.count),
+    () => rankTopics(availablePosts),
     [availablePosts]
   );
 
@@ -59,7 +46,7 @@ export default function ExplorePage() {
           (author && (!post.isAnonymous || isModerator) && author.username.toLowerCase().includes(needle));
         return matchesTopic && matchesQuery;
       })
-      .sort((a, b) => (b.likes + b.comments.length * 3) - (a.likes + a.comments.length * 3));
+      .sort((a, b) => trendScore(b) - trendScore(a));
   }, [availablePosts, query, activeTopic, users, isModerator]);
 
   const filteredPeople = useMemo(() => {

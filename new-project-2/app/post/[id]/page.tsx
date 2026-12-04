@@ -13,6 +13,7 @@ import PostMediaGallery from "@/components/PostMediaGallery";
 import TimeAgo from "@/components/TimeAgo";
 import BackBar from "@/components/BackBar";
 import ReportDialog from "@/components/ReportDialog";
+import PostEditor from "@/components/PostEditor";
 import PostSkeleton from "@/components/PostSkeleton";
 import { cardClass, inputClass, ghostBtn } from "@/lib/ui";
 import { plural } from "@/lib/format";
@@ -131,6 +132,7 @@ export default function PostPage() {
         <h1 className="text-xl font-bold text-black dark:text-white mb-1 break-words">{post.title}</h1>
         <p className="text-[15px] text-gray-800 dark:text-gray-200 leading-relaxed whitespace-pre-wrap break-words">{post.body}</p>
         <PostMediaGallery media={post.media} />
+        {isOwn && <PostEditor key={post.id} post={post} />}
 
         {isAnon && (
           <div className="mt-4">

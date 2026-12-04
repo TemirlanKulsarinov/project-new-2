@@ -2,6 +2,7 @@
 import React, { useContext } from "react";
 import Link from "next/link";
 import { AccountReport, AppContext, Report } from "@/context/AppContext";
+import ModerationTrends from "@/components/ModerationTrends";
 import PostCard from "@/components/PostCard";
 import BackBar from "@/components/BackBar";
 import TimeAgo from "@/components/TimeAgo";
@@ -83,6 +84,8 @@ export default function ModerationPanel() {
           ))}
         </div>
       </div>
+
+      <ModerationTrends />
 
       {/* Жалобы на посты */}
       <h2 className="text-lg font-bold p-5 border-b border-gray-200 dark:border-neutral-800 text-black dark:text-white">

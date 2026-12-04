@@ -39,6 +39,8 @@ export interface Comment {
   reports: Report[];
 }
 
+export const POST_EDIT_WINDOW_MS = 15 * 60 * 1000;
+
 export interface Post {
   id: number;
   userId: number;
@@ -353,6 +355,7 @@ interface AppContextType {
   registerUser: (data: RegisterData) => Promise<RegisterResult>;
   updateUser: (id: number, firstName: string, lastName: string, bio: string) => Promise<boolean>;
   addPost: (title: string, body: string, revealLikes: number, media?: PostMedia[]) => number;
+  editPost: (id: number, title: string, body: string) => boolean;
   deletePost: (id: number) => void;
   toggleLike: (postId: number) => void;
   toggleRepost: (postId: number) => void;
@@ -819,7 +822,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (error) pushToast(`Не удалось выйти: ${error.message}`);
   }, [pushToast]);
 
-  /* ---------- Посты (после публикации не редактируются, только удаляются) ---------- */
+  /* ---------- Публикации ---------- */
   const addPost = useCallback(
     (title: string, body: string, revealLikes: number, media: PostMedia[] = []) => {
       const id = nextId();
@@ -844,6 +847,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [currentUserId, pushToast]
   );
+
+  const editPost = useCallback((id: number, title: string, body: string) => {
+    const target = postsRef.current.find((post) => post.id === id);
+    const age = Date.now() - (target?.createdAt ?? 0);
+    if (!target || target.userId !== currentUserId || age < 0 || age >= POST_EDIT_WINDOW_MS) return false;
+    const nextTitle = title.trim();
+    const nextBody = body.trim();
+    if (!nextTitle || !nextBody || nextTitle.length > 80 || nextBody.length > 600) return false;
+    setPosts((previous) => previous.map((post) =>
+      post.id === id ? { ...post, title: nextTitle, body: nextBody } : post
+    ));
+    return true;
+  }, [currentUserId]);
 
   // Удалить пост может его автор или модератор
   const deletePost = useCallback(
@@ -1137,7 +1153,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const resetData = useCallback(async () => {
     try {
       await clearMediaFiles();
-      [STORAGE_KEY, OLD_STORAGE_KEY, FEED_PREFS_KEY, DRAFT_KEY, INTRO_KEY].forEach((k) => localStorage.removeItem(k));
+      const keys = Object.keys(localStorage).filter((key) => key.startsWith(`${DRAFT_KEY}:`));
+      [STORAGE_KEY, OLD_STORAGE_KEY, FEED_PREFS_KEY, DRAFT_KEY, INTRO_KEY, ...keys]
+        .forEach((key) => localStorage.removeItem(key));
     } catch {
       pushToast("Не удалось сбросить данные и медиафайлы");
       return;
@@ -1151,7 +1169,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       blockedUserIds, blockedByUserIds, messages, accountReports,
       notifications: myNotifications, unreadCount, toasts,
       signIn, signOut, toggleTheme, registerUser, updateUser,
-      addPost, deletePost, toggleLike, toggleRepost, toggleBookmark, toggleFollow,
+      addPost, editPost, deletePost, toggleLike, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,
       reportPost, reportComment, dismissReports, dismissCommentReports,
@@ -1162,7 +1180,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       blockedUserIds, blockedByUserIds, messages, accountReports,
       myNotifications, unreadCount, toasts,
       signIn, signOut, toggleTheme, registerUser, updateUser,
-      addPost, deletePost, toggleLike, toggleRepost, toggleBookmark, toggleFollow,
+      addPost, editPost, deletePost, toggleLike, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,
       reportPost, reportComment, dismissReports, dismissCommentReports,

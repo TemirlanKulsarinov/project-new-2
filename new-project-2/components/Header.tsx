@@ -7,6 +7,7 @@ import Avatar from "@/components/Avatar";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import ModeratorBadge from "@/components/ModeratorBadge";
 import NotificationsBell from "@/components/NotificationsBell";
+import { FEED_ROTATION_KEY } from "@/lib/trends";
 import { useDismiss } from "@/lib/useModal";
 
 const iconBtn =
@@ -30,8 +31,11 @@ export default function Header() {
 
   // Клик по логотипу полностью перезагружает страницу: лента обновляется, фильтры сбрасываются
   const onLogoClick = (e: React.MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     e.preventDefault();
     try {
+      const rotation = Number(sessionStorage.getItem(FEED_ROTATION_KEY)) || 0;
+      sessionStorage.setItem(FEED_ROTATION_KEY, String(rotation + 1));
       localStorage.removeItem(FEED_PREFS_KEY);
     } catch {}
     if (pathname === "/") window.location.reload();
