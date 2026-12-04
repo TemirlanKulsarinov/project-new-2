@@ -10,7 +10,7 @@ import React, {
 } from "react";
 import { clearMediaFiles, deleteMediaFiles } from "@/lib/mediaStore";
 import type { PostMedia } from "@/lib/mediaStore";
-import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 /* ------------------------------ Типы ------------------------------ */
 
@@ -422,8 +422,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [blockedUsers, setBlockedUsers] = useState<Record<number, number[]>>({});
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [accountReports, setAccountReports] = useState<AccountReport[]>([]);
-  const [authStatus, setAuthStatus] = useState<AuthStatus>("loading");
-  const [authError, setAuthError] = useState("");
+  const [authStatus, setAuthStatus] = useState<AuthStatus>(
+    isSupabaseConfigured() ? "loading" : "unconfigured"
+  );
+  const [authError, setAuthError] = useState(
+    isSupabaseConfigured() ? "" : "Добавьте URL и публичный ключ Supabase в .env.local, чтобы включить авторизацию."
+  );
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [ready, setReady] = useState(false);
@@ -586,11 +590,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const supabase = getSupabaseBrowserClient();
-    if (!supabase) {
-      setAuthStatus("unconfigured");
-      setAuthError("Добавьте URL и публичный ключ Supabase в .env.local, чтобы включить авторизацию.");
-      return;
-    }
+    if (!supabase) return;
 
     let active = true;
     const loadSession = async (session: { user: { id: string } } | null) => {
@@ -621,8 +621,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const ownProfile = parseProfile(ownProfileData);
         if (!ownProfile) throw new Error("Профиль аккаунта не найден в базе данных.");
 
-        const profileUsers = (publicProfilesResult.data ?? [])
-          .map(parseProfile)
+        const publicProfileRows: unknown[] = publicProfilesResult.data ?? [];
+        const profileUsers = publicProfileRows
+          .map((profile: unknown) => parseProfile(profile))
           .filter((profile): profile is ProfileRow => profile !== null)
           .map(mapProfileToUser);
         if (!profileUsers.some((user) => user.id === ownProfile.id)) {
@@ -630,7 +631,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
 
         if (!active) return;
-        setUsers({ ...MOCK_USERS, ...Object.fromEntries(profileUsers.map((user) => [user.id, user])) });
+        setUsers({ ...MOCK_USERS, ...Object.fromEntries(profileUsers.map((user: User) => [user.id, user])) });
         setCurrentUserId(ownProfile.id);
         setAuthStatus("authenticated");
       } catch (error) {
