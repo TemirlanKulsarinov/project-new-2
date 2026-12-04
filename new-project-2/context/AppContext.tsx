@@ -269,7 +269,8 @@ interface AppContextType {
   posts: Post[];
   users: Record<number, User>;
   currentUser: User;
-  switchAccount: (id: number) => void;
+  authStatus: "loading" | "guest" | "signed-in" | "error";
+  signOut: () => Promise<void>;
   isModerator: boolean;
   theme: "light" | "dark";
   savedIds: number[]; // сохранённые посты текущего пользователя (новые первыми)
@@ -283,7 +284,7 @@ interface AppContextType {
   unreadCount: number;
   toasts: ToastItem[];
   toggleTheme: () => void;
-  updateUser: (id: number, firstName: string, lastName: string, bio: string) => boolean;
+  updateUser: (id: number, firstName: string, lastName: string, bio: string) => Promise<boolean>;
   addPost: (title: string, body: string, revealLikes: number, media?: PostMedia[]) => number;
   editPost: (id: number, title: string, body: string) => boolean;
   deletePost: (id: number) => void;
@@ -321,7 +322,6 @@ interface SavedState {
   samplePostsVersion?: number;
   posts?: Partial<Post>[];
   users?: Record<string, Partial<User>>;
-  currentUserId?: number;
   notifications?: AppNotification[];
   bookmarks?: Record<string, number[]>;
   following?: Record<string, number[]>;
@@ -345,6 +345,9 @@ const normalizeReports = (value: unknown): Report[] => {
     .filter((r): r is Report => r !== null);
 };
 
+type AccountProfile = Omit<User, "image">;
+type AccountPayload = { user: AccountProfile | null; profiles: AccountProfile[] };
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [posts, setPosts] = useState<Post[]>(INITIAL_POSTS);
   const [users, setUsers] = useState<Record<number, User>>(MOCK_USERS);
@@ -357,6 +360,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [accountReports, setAccountReports] = useState<AccountReport[]>([]);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [authStatus, setAuthStatus] = useState<AppContextType["authStatus"]>("loading");
   const [ready, setReady] = useState(false);
 
   // Актуальные значения для действий, у которых есть побочные эффекты
@@ -398,9 +402,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }
         }
         setUsers(merged);
-        if (saved.currentUserId !== undefined && merged[saved.currentUserId]) {
-          setCurrentUserId(saved.currentUserId);
-        }
 
         if (Array.isArray(saved.posts)) {
           const restored = saved.posts
@@ -526,7 +527,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         STORAGE_KEY,
         JSON.stringify({
           samplePostsVersion: SAMPLE_POSTS_VERSION,
-          currentUserId,
           posts,
           users,
           notifications,
@@ -540,7 +540,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch {
       // хранилище переполнено или недоступно
     }
-  }, [posts, users, currentUserId, notifications, bookmarks, following, blockedUsers, messages, accountReports, ready]);
+  }, [posts, users, notifications, bookmarks, following, blockedUsers, messages, accountReports, ready]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -561,7 +561,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   /* ---------- Текущий пользователь ---------- */
   const currentUser = users[currentUserId] ?? users[1];
-  const isModerator = currentUser.role === "moderator";
+  const isModerator = authStatus === "signed-in" && currentUser.role === "moderator";
 
   /* ---------- Тосты и уведомления ---------- */
   const pushToast = useCallback((text: string) => {
@@ -592,18 +592,63 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /* ---------- Аккаунты ---------- */
   const toggleTheme = useCallback(() => setTheme((t) => (t === "light" ? "dark" : "light")), []);
 
-  const switchAccount = useCallback((id: number) => {
-    if (usersRef.current[id]) setCurrentUserId(id);
+  const applyAccount = useCallback(({ user, profiles }: AccountPayload) => {
+    if (!user) {
+      setAuthStatus("guest");
+      return;
+    }
+    setUsers((previous) => ({
+      ...previous,
+      ...Object.fromEntries(profiles.map((profile) => [
+        profile.id, { ...profile, image: avatarFor(profile.username) },
+      ])),
+    }));
+    setCurrentUserId(user.id);
+    setAuthStatus("signed-in");
   }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/account", { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Account unavailable");
+        const data: AccountPayload = await response.json();
+        if (!controller.signal.aborted) applyAccount(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAuthStatus("error");
+      });
+    return () => controller.abort();
+  }, [applyAccount]);
+
+  const signOut = useCallback(async () => {
+    try {
+      const response = await fetch("/api/account", { method: "DELETE" });
+      if (!response.ok) throw new Error("Sign-out failed");
+      window.location.assign("/login");
+    } catch {
+      pushToast("Не удалось выйти. Попробуйте ещё раз.");
+    }
+  }, [pushToast]);
+
   const updateUser = useCallback(
-    (id: number, firstName: string, lastName: string, bio: string) => {
-      if (id !== currentUserId || !usersRef.current[id]) return false;
-      setUsers((prev) => ({ ...prev, [id]: { ...prev[id], firstName, lastName, bio } }));
-      pushToast("Профиль сохранён");
-      return true;
+    async (id: number, firstName: string, lastName: string, bio: string) => {
+      if (id !== currentUserId || authStatus !== "signed-in") return false;
+      try {
+        const response = await fetch("/api/account", {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ firstName, lastName, bio }),
+        });
+        if (!response.ok) throw new Error("Profile update failed");
+        applyAccount(await response.json());
+        pushToast("Профиль сохранён");
+        return true;
+      } catch {
+        pushToast("Не удалось сохранить профиль.");
+        return false;
+      }
     },
-    [currentUserId, pushToast]
+    [currentUserId, authStatus, applyAccount, pushToast]
   );
 
   /* ---------- Публикации ---------- */
@@ -952,7 +997,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready, posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts,
       blockedUserIds, blockedByUserIds, messages, accountReports,
       notifications: myNotifications, unreadCount, toasts,
-      switchAccount, toggleTheme, updateUser,
+      authStatus, signOut, toggleTheme, updateUser,
       addPost, editPost, deletePost, toggleLike, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,
@@ -963,7 +1008,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready, posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts,
       blockedUserIds, blockedByUserIds, messages, accountReports,
       myNotifications, unreadCount, toasts,
-      switchAccount, toggleTheme, updateUser,
+      authStatus, signOut, toggleTheme, updateUser,
       addPost, editPost, deletePost, toggleLike, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,

@@ -1,3 +1,4 @@
+import AccountGate from "@/components/AccountGate";
 import "./globals.css";
 import React, { Suspense } from "react";
 import type { Viewport } from "next";
@@ -50,12 +51,12 @@ export default function RootLayout({
           </Suspense>
           <main className="relative z-10 max-w-2xl mx-auto min-h-screen pt-6 pb-10">
             <Suspense fallback={<div className="min-h-[60vh]" aria-hidden />}>
-              {children}
+              <AccountGate>{children}</AccountGate>
             </Suspense>
           </main>
           <footer className="relative z-10 max-w-2xl mx-auto px-4 pb-10 text-center text-xs text-gray-500 dark:text-neutral-500">
             <span className="bg-white/80 dark:bg-black/70 backdrop-blur px-3 py-1.5 rounded-full inline-block">
-              SecretSpace · данные сохраняются в этом браузере.
+              SecretSpace · аккаунты хранятся на сервере, публикации и черновики — в браузере.
             </span>
           </footer>
           <Toasts />

@@ -15,7 +15,7 @@ const iconBtn =
 
 export default function Header() {
   const {
-    ready, users, posts, accountReports, currentUser, isModerator, theme, toggleTheme, resetData, switchAccount,
+    ready, authStatus, posts, accountReports, currentUser, isModerator, theme, toggleTheme, resetData, signOut,
   } = useContext(AppContext);
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -101,8 +101,12 @@ export default function Header() {
             </span>
           </button>
 
-          {!ready ? (
+          {!ready || authStatus === "loading" ? (
             <div className="w-28 h-10 rounded-full bg-gray-100 dark:bg-neutral-800 animate-pulse" />
+          ) : authStatus !== "signed-in" ? (
+            <Link href="/login" className="rounded-full border border-neutral-300 px-4 py-2 text-sm font-bold dark:border-neutral-700">
+              Войти
+            </Link>
           ) : (
             <>
               <Link href="/new" aria-label="Создать пост" title="Создать пост" className={iconBtn}>
@@ -216,29 +220,19 @@ export default function Header() {
                       </Link>
                     )}
 
-                    <div className="border-t border-gray-100 px-4 py-2 text-xs font-semibold text-gray-500 dark:border-neutral-800 dark:text-neutral-400">
-                      Локальные профили
-                    </div>
-                    <ul className="max-h-48 overflow-y-auto">
-                      {Object.values(users).map((user) => (
-                        <li key={user.id}>
-                          <button
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={user.id === currentUser.id}
-                            onClick={() => { switchAccount(user.id); close(); }}
-                            className="w-full px-4 py-2 text-left text-sm hover:bg-gray-50 aria-checked:font-bold dark:hover:bg-neutral-800"
-                          >
-                            @{user.username}{user.role === "moderator" ? " · Модератор" : ""}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
                     <div className="border-t border-gray-100 dark:border-neutral-800">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => void signOut()}
+                        className="w-full px-4 py-3 text-left text-sm font-semibold hover:bg-gray-50 dark:hover:bg-neutral-800"
+                      >
+                        Выйти из аккаунта
+                      </button>
                       <button
                         role="menuitem"
                         onClick={() => {
-                          if (window.confirm("Сбросить все данные сайта (посты, комментарии, аккаунты) к исходным?")) resetData();
+                          if (window.confirm("Сбросить локальные посты, комментарии и черновики?")) resetData();
                         }}
                         className="w-full text-left px-4 py-2.5 text-xs text-gray-500 dark:text-neutral-500 hover:bg-gray-50 dark:hover:bg-neutral-800 transition"
                       >

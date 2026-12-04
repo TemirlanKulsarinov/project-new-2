@@ -1,0 +1,85 @@
+"use client";
+
+import Link from "next/link";
+import { useState, type FormEvent } from "react";
+import { cardClass, inputClass, labelClass, primaryBtn } from "@/lib/ui";
+
+export default function AccountForm({ registering = false }: { registering?: boolean }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending) return;
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    if (registering && values.password !== values.confirmPassword) {
+      setError("Пароли не совпадают.");
+      return;
+    }
+    delete values.confirmPassword;
+    setPending(true);
+    setError("");
+    try {
+      const response = await fetch("/api/account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...values, action: registering ? "register" : "login" }),
+      });
+      if (!response.ok) {
+        const { error: message } = await response.json();
+        setError(message ?? "Не удалось продолжить.");
+        return;
+      }
+      const next = new URLSearchParams(window.location.search).get("next");
+      const destination = next && next.startsWith("/") && !next.startsWith("//")
+        ? new URL(next, window.location.origin) : new URL("/", window.location.origin);
+      window.location.assign(destination.origin === window.location.origin ? destination.href : "/");
+    } catch {
+      setError("Сервер недоступен. Попробуйте ещё раз.");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <div className={cardClass}>
+      <form onSubmit={submit} className="mx-auto flex max-w-md flex-col gap-4 p-6">
+        <h1 className="text-2xl font-black">{registering ? "Создать аккаунт" : "Войти в SecretSpace"}</h1>
+        {registering && (
+          <>
+            <label className={labelClass}>Имя пользователя
+              <input className={inputClass} name="username" autoComplete="username" required minLength={3}
+                maxLength={20} pattern="[a-zA-Z0-9_.]{3,20}" />
+            </label>
+            <label className={labelClass}>Имя
+              <input className={inputClass} name="firstName" autoComplete="given-name" required maxLength={30} />
+            </label>
+            <label className={labelClass}>Фамилия
+              <input className={inputClass} name="lastName" autoComplete="family-name" required maxLength={30} />
+            </label>
+          </>
+        )}
+        <label className={labelClass}>Email
+          <input className={inputClass} name="email" type="email" autoComplete={registering ? "email" : "username"} required maxLength={254} />
+        </label>
+        <label className={labelClass}>Пароль
+          <input className={inputClass} name="password" type="password" required minLength={8} maxLength={128}
+            autoComplete={registering ? "new-password" : "current-password"} />
+          {registering && <span className="text-xs text-gray-500">От 8 символов</span>}
+        </label>
+        {registering && (
+          <label className={labelClass}>Повторите пароль
+            <input className={inputClass} name="confirmPassword" type="password" required minLength={8} maxLength={128} autoComplete="new-password" />
+          </label>
+        )}
+        {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+        <button type="submit" className={primaryBtn} disabled={pending}>
+          {pending ? "Подождите…" : registering ? "Зарегистрироваться" : "Войти"}
+        </button>
+        <Link href={registering ? "/login" : "/register"} className="text-sm font-semibold underline">
+          {registering ? "Уже есть аккаунт? Войти" : "Создать аккаунт"}
+        </Link>
+      </form>
+    </div>
+  );
+}
