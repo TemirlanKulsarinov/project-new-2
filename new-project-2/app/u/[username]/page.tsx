@@ -1,5 +1,5 @@
 "use client";
-import React, { useContext, useMemo, useState } from "react";
+import React, { useContext, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AppContext } from "@/context/AppContext";
@@ -20,6 +20,8 @@ export default function ProfilePage() {
   const params = useParams<{ username: string }>();
   const { ready, posts, users, currentUser, isModerator, followerCounts, blockedUserIds, blockedByUserIds } = useContext(AppContext);
   const [activeTab, setActiveTab] = useState<"posts" | "comments" | "reposts">("posts");
+
+  const tabsRef = useRef<HTMLDivElement>(null);
 
   const username = decodeURIComponent(params.username ?? "").toLowerCase();
   const profileUser = Object.values(users).find((u) => u.username.toLowerCase() === username);
@@ -150,8 +152,16 @@ export default function ProfilePage() {
         ) : null}
 
         {!hideProfile && <div className="mt-6 flex justify-center gap-8">
+          <button type="button" onClick={() => {
+            setActiveTab("posts");
+            tabsRef.current?.scrollIntoView({ block: "start" });
+          }}>
+            <span className="block text-xl font-black text-black dark:text-white">{stats.posts}</span>
+            <span className="block text-xs text-gray-500 underline dark:text-neutral-400">
+              {plural(stats.posts, ["пост", "поста", "постов"])}
+            </span>
+          </button>
           {[
-            { value: stats.posts, label: plural(stats.posts, ["пост", "поста", "постов"]) },
             { value: stats.likes, label: plural(stats.likes, ["лайк", "лайка", "лайков"]) },
             { value: stats.comments, label: plural(stats.comments, ["комментарий", "комментария", "комментариев"]) },
             { value: stats.followers, label: plural(stats.followers, ["подписчик", "подписчика", "подписчиков"]) },
@@ -164,7 +174,7 @@ export default function ProfilePage() {
         </div>}
       </div>
 
-      <div role="tablist" aria-label="Публикации профиля" className="flex border-b border-gray-200 dark:border-neutral-800">
+      <div ref={tabsRef} role="tablist" aria-label="Публикации профиля" className="scroll-mt-20 flex border-b border-gray-200 dark:border-neutral-800">
         {([
           ["posts", "Посты", stats.posts],
           ["comments", "Комментарии", stats.comments],

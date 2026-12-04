@@ -142,3 +142,30 @@ export async function clearMediaFiles(): Promise<void> {
     },
   );
 }
+let draftWrite = Promise.resolve();
+
+export async function loadDraftMedia(userId: number): Promise<File[]> {
+  await draftWrite;
+  return runTransaction(
+    "readonly",
+    { error: "Не удалось открыть вложения черновика.", abort: "Загрузка черновика отменена." },
+    (store) => {
+      const request = store.get(`draft:${userId}`);
+      return () => (request.result ?? []) as File[];
+    },
+  );
+}
+
+export function saveDraftMedia(userId: number, files: File[]): Promise<void> {
+  const write = draftWrite.then(() => runTransaction(
+    "readwrite",
+    { error: "Не удалось сохранить вложения черновика.", abort: "Сохранение черновика отменено." },
+    (store) => {
+      const key = `draft:${userId}`;
+      if (files.length) store.put(files, key);
+      else store.delete(key);
+    },
+  ));
+  draftWrite = write.catch(() => {});
+  return write;
+}
