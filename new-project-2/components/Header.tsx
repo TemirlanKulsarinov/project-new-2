@@ -1,7 +1,7 @@
 "use client";
 import React, { useCallback, useContext, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { AppContext, FEED_PREFS_KEY } from "@/context/AppContext";
 import Avatar from "@/components/Avatar";
 import VerifiedBadge from "@/components/VerifiedBadge";
@@ -18,7 +18,6 @@ export default function Header() {
     ready, authStatus, posts, accountReports, currentUser, isModerator, theme, toggleTheme, resetData, signOut,
   } = useContext(AppContext);
   const pathname = usePathname();
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
@@ -104,15 +103,10 @@ export default function Header() {
 
           {!ready || authStatus === "loading" ? (
             <div className="w-28 h-10 rounded-full bg-gray-100 dark:bg-neutral-800 animate-pulse" />
-          ) : authStatus !== "authenticated" ? (
-            <div className="flex items-center gap-2">
-              <Link href="/login" className="rounded-full px-3 py-2 text-sm font-bold text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-neutral-800">
-                Войти
-              </Link>
-              <Link href="/register" className="rounded-full bg-purple-600 px-4 py-2 text-sm font-bold text-white hover:bg-purple-700">
-                Регистрация
-              </Link>
-            </div>
+          ) : authStatus !== "signed-in" ? (
+            <Link href="/login" className="rounded-full border border-neutral-300 px-4 py-2 text-sm font-bold dark:border-neutral-700">
+              Войти
+            </Link>
           ) : (
             <>
               <Link href="/new" aria-label="Создать пост" title="Создать пост" className={iconBtn}>
@@ -228,20 +222,17 @@ export default function Header() {
 
                     <div className="border-t border-gray-100 dark:border-neutral-800">
                       <button
+                        type="button"
                         role="menuitem"
-                        onClick={async () => {
-                          await signOut();
-                          close();
-                          router.replace("/login");
-                        }}
-                        className="w-full px-4 py-3 text-left text-sm font-semibold text-sky-600 dark:text-sky-400 hover:bg-gray-50 dark:hover:bg-neutral-800 transition"
+                        onClick={() => void signOut()}
+                        className="w-full px-4 py-3 text-left text-sm font-semibold hover:bg-gray-50 dark:hover:bg-neutral-800"
                       >
                         Выйти из аккаунта
                       </button>
                       <button
                         role="menuitem"
                         onClick={() => {
-                          if (window.confirm("Сбросить все данные сайта (посты, комментарии, аккаунты) к исходным?")) resetData();
+                          if (window.confirm("Сбросить локальные посты, комментарии и черновики?")) resetData();
                         }}
                         className="w-full text-left px-4 py-2.5 text-xs text-gray-500 dark:text-neutral-500 hover:bg-gray-50 dark:hover:bg-neutral-800 transition"
                       >

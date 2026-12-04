@@ -87,15 +87,6 @@ export interface ToastItem {
   text: string;
 }
 
-export interface RegisterData {
-  username: string;
-  firstName: string;
-  lastName: string;
-  bio: string;
-}
-
-export type RegisterResult = { ok: true; id: number; username: string } | { ok: false; error: string };
-
 export const REPORT_REASONS = [
   "Спам или реклама",
   "Оскорбления и травля",
@@ -290,7 +281,6 @@ interface AppContextType {
   toasts: ToastItem[];
   switchAccount: (id: number) => void;
   toggleTheme: () => void;
-  registerUser: (data: RegisterData) => RegisterResult;
   updateUser: (id: number, firstName: string, lastName: string, bio: string) => void;
   addPost: (title: string, body: string, revealLikes: number, media?: PostMedia[]) => number;
   deletePost: (id: number) => void;
@@ -604,28 +594,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (id: number, firstName: string, lastName: string, bio: string) => {
       setUsers((prev) => ({ ...prev, [id]: { ...prev[id], firstName, lastName, bio } }));
       pushToast("Профиль обновлён");
-    },
-    [pushToast]
-  );
-
-  const registerUser = useCallback(
-    (data: RegisterData): RegisterResult => {
-      const username = data.username.trim().toLowerCase();
-      const firstName = data.firstName.trim();
-      const lastName = data.lastName.trim();
-      if (!firstName || !lastName) return { ok: false, error: "Укажите имя и фамилию." };
-      if (!/^[a-z0-9_.]{3,20}$/.test(username)) {
-        return { ok: false, error: "Имя пользователя: от 3 до 20 символов, латиница, цифры, _ и точка." };
-      }
-      if (Object.values(usersRef.current).some((u) => u.username.toLowerCase() === username)) {
-        return { ok: false, error: "Это имя пользователя уже занято." };
-      }
-      const id = Math.max(...Object.keys(usersRef.current).map(Number)) + 1;
-      const user: User = { id, username, firstName, lastName, bio: data.bio.trim(), image: avatarFor(username) };
-      setUsers((prev) => ({ ...prev, [id]: user }));
-      setCurrentUserId(id);
-      pushToast(`Аккаунт @${username} создан`);
-      return { ok: true, id, username };
     },
     [pushToast]
   );
@@ -961,7 +929,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready, posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts,
       blockedUserIds, blockedByUserIds, messages, accountReports,
       notifications: myNotifications, unreadCount, toasts,
-      switchAccount, toggleTheme, registerUser, updateUser,
+      switchAccount, toggleTheme, updateUser,
       addPost, deletePost, toggleLike, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,
@@ -972,7 +940,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready, posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts,
       blockedUserIds, blockedByUserIds, messages, accountReports,
       myNotifications, unreadCount, toasts,
-      switchAccount, toggleTheme, registerUser, updateUser,
+      switchAccount, toggleTheme, updateUser,
       addPost, deletePost, toggleLike, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,
