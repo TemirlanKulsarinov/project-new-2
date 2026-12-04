@@ -45,9 +45,9 @@ function profileFields(body: Record<string, unknown>) {
     ? { firstName, lastName, bio } : null;
 }
 
-export function GET(request: NextRequest) {
-  const id = getAccountId(request.cookies.get(SESSION_COOKIE)?.value);
-  return reply(id === undefined ? { user: null, profiles: [] } : accountPayload(id));
+export async function GET(request: NextRequest) {
+  const id = await getAccountId(request.cookies.get(SESSION_COOKIE)?.value);
+  return reply(id === undefined ? { user: null, profiles: [] } : await accountPayload(id));
 }
 
 export async function POST(request: NextRequest) {
@@ -68,29 +68,31 @@ export async function POST(request: NextRequest) {
   if (body.action === "register" && demoUsernames.has(username)) {
     return reply({ error: "Имя пользователя уже используется." }, 409);
   }
-  if (!allowAttempt(`auth:${digest(email)}`, 10) || !allowAttempt("auth:total", 300)) {
+  if (!await allowAttempt(`auth:${digest(email)}`, 10) || !await allowAttempt("auth:total", 300)) {
     return reply({ error: "Слишком много попыток. Повторите через 15 минут." }, 429);
   }
 
-  const db = database();
+  const db = await database();
   let id: number;
   if (body.action === "register" && profile) {
     const hash = await hashPassword(password);
-    const inserted = db.prepare(`
+    const result = await db.execute({ sql: `
       INSERT INTO accounts (email, username, first_name, last_name, bio, password_hash)
       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id
-    `).get(email, username, profile.firstName, profile.lastName, profile.bio, hash);
+    `, args: [email, username, profile.firstName, profile.lastName, profile.bio, hash] });
+    const inserted = result.rows[0];
     if (!inserted) return reply({ error: "Email или имя пользователя уже используется." }, 409);
     id = Number(inserted.id);
   } else {
-    const account = db.prepare("SELECT id, password_hash FROM accounts WHERE email = ?").get(email);
+    const result = await db.execute({ sql: "SELECT id, password_hash FROM accounts WHERE email = ?", args: [email] });
+    const account = result.rows[0];
     const matches = await passwordMatches(password, account?.password_hash as string | undefined);
     if (!account || !matches) return reply({ error: "Неверный email или пароль." }, 401);
     id = Number(account.id);
   }
 
-  const token = startSession(id, request.cookies.get(SESSION_COOKIE)?.value);
-  const response = reply(accountPayload(id), body.action === "register" ? 201 : 200);
+  const token = await startSession(id, request.cookies.get(SESSION_COOKIE)?.value);
+  const response = reply(await accountPayload(id), body.action === "register" ? 201 : 200);
   response.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true, secure: request.nextUrl.protocol === "https:", sameSite: "lax", path: "/", maxAge: SESSION_SECONDS,
   });
@@ -99,19 +101,22 @@ export async function POST(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   if (!originAllowed(request)) return reply({ error: "Запрос отклонён." }, 403);
-  const id = getAccountId(request.cookies.get(SESSION_COOKIE)?.value);
+  const id = await getAccountId(request.cookies.get(SESSION_COOKIE)?.value);
   if (id === undefined) return reply({ error: "Войдите, чтобы сохранить профиль." }, 401);
   const body = await fields(request);
   const profile = body && profileFields(body);
   if (!profile) return reply({ error: "Проверьте имя, фамилию и описание." }, 400);
-  database().prepare("UPDATE accounts SET first_name = ?, last_name = ?, bio = ? WHERE id = ?")
-    .run(profile.firstName, profile.lastName, profile.bio, id);
-  return reply(accountPayload(id));
+  const db = await database();
+  await db.execute({
+    sql: "UPDATE accounts SET first_name = ?, last_name = ?, bio = ? WHERE id = ?",
+    args: [profile.firstName, profile.lastName, profile.bio, id],
+  });
+  return reply(await accountPayload(id));
 }
 
-export function DELETE(request: NextRequest) {
+export async function DELETE(request: NextRequest) {
   if (!originAllowed(request)) return reply({ error: "Запрос отклонён." }, 403);
-  endSession(request.cookies.get(SESSION_COOKIE)?.value);
+  await endSession(request.cookies.get(SESSION_COOKIE)?.value);
   const response = reply({ user: null, profiles: [] });
   response.cookies.delete(SESSION_COOKIE);
   return response;
