@@ -25,11 +25,11 @@ export default function SettingsPage() {
     setLoadedFor(currentUser.id);
   }, [ready, currentUser, loadedFor]);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firstName.trim() || !lastName.trim()) return;
-    updateUser(currentUser.id, firstName.trim(), lastName.trim(), bio);
-    router.push(`/u/${currentUser.username}`);
+    const saved = await updateUser(currentUser.id, firstName.trim(), lastName.trim(), bio);
+    if (saved) router.push(`/u/${currentUser.username}`);
   };
 
   return (
@@ -41,7 +41,7 @@ export default function SettingsPage() {
         <form onSubmit={submit} className="p-5 flex flex-col gap-4 max-w-lg mx-auto">
           <div>
             <h1 className="text-2xl font-black text-black dark:text-white">Настройки профиля</h1>
-            <p className="text-sm text-gray-500 dark:text-neutral-400 mt-1">Изменения сохраняются в вашем браузере.</p>
+            <p className="text-sm text-gray-500 dark:text-neutral-400 mt-1">Изменения сохраняются в аккаунте.</p>
           </div>
 
           <div className="flex items-center gap-4">

@@ -5,6 +5,7 @@ import { AppProvider } from "@/context/AppContext";
 import Header from "@/components/Header";
 import Background from "@/components/Background";
 import Toasts from "@/components/Toasts";
+import AuthGuard from "@/components/AuthGuard";
 
 export const metadata = {
   title: "SecretSpace — анонимные мысли, раскрытие за лайки",
@@ -49,11 +50,13 @@ export default function RootLayout({
             <Header />
           </Suspense>
           <main className="relative z-10 max-w-2xl mx-auto min-h-screen pt-6 pb-10">
-            <Suspense fallback={<div className="min-h-[60vh]" aria-hidden />}>{children}</Suspense>
+            <Suspense fallback={<div className="min-h-[60vh]" aria-hidden />}>
+              <AuthGuard>{children}</AuthGuard>
+            </Suspense>
           </main>
           <footer className="relative z-10 max-w-2xl mx-auto px-4 pb-10 text-center text-xs text-gray-500 dark:text-neutral-500">
             <span className="bg-white/80 dark:bg-black/70 backdrop-blur px-3 py-1.5 rounded-full inline-block">
-              SecretSpace · демо-проект. Данные хранятся только в вашем браузере.
+              SecretSpace · аккаунты и профили хранятся в Supabase; публикации демо пока локальные.
             </span>
           </footer>
           <Toasts />

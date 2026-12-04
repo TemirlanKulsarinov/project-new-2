@@ -1,7 +1,7 @@
 "use client";
 import React, { useCallback, useContext, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { AppContext, FEED_PREFS_KEY } from "@/context/AppContext";
 import Avatar from "@/components/Avatar";
 import VerifiedBadge from "@/components/VerifiedBadge";
@@ -14,15 +14,15 @@ const iconBtn =
 
 export default function Header() {
   const {
-    ready, users, posts, accountReports, currentUser, isModerator, switchAccount, theme, toggleTheme, resetData,
+    ready, authStatus, posts, accountReports, currentUser, isModerator, theme, toggleTheme, resetData, signOut,
   } = useContext(AppContext);
   const pathname = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, close, menuRef);
 
-  const accounts = Object.values(users);
   const pendingReports =
     posts.filter((p) => p.reports.length > 0).length +
     posts.reduce((sum, p) => sum + p.comments.filter((c) => c.reports.length > 0).length, 0) +
@@ -98,8 +98,17 @@ export default function Header() {
             </span>
           </button>
 
-          {!ready ? (
+          {!ready || authStatus === "loading" ? (
             <div className="w-28 h-10 rounded-full bg-gray-100 dark:bg-neutral-800 animate-pulse" />
+          ) : authStatus !== "authenticated" ? (
+            <div className="flex items-center gap-2">
+              <Link href="/login" className="rounded-full px-3 py-2 text-sm font-bold text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-neutral-800">
+                Войти
+              </Link>
+              <Link href="/register" className="rounded-full bg-purple-600 px-4 py-2 text-sm font-bold text-white hover:bg-purple-700">
+                Регистрация
+              </Link>
+            </div>
           ) : (
             <>
               <Link href="/new" aria-label="Создать пост" title="Создать пост" className={iconBtn}>
@@ -213,56 +222,18 @@ export default function Header() {
                       </Link>
                     )}
 
-                    {/* Список аккаунтов */}
-                    <div className="px-4 pt-3 pb-1 text-xs font-semibold text-gray-500 dark:text-neutral-400 border-t border-gray-100 dark:border-neutral-800">
-                      Переключить аккаунт
-                    </div>
-                    <ul className="max-h-64 overflow-y-auto pb-1">
-                      {accounts.map((u) => {
-                        const active = u.id === currentUser.id;
-                        return (
-                          <li key={u.id}>
-                            <button
-                              role="menuitemradio"
-                              aria-checked={active}
-                              onClick={() => { switchAccount(u.id); close(); }}
-                              className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition hover:bg-gray-50 dark:hover:bg-neutral-800 ${active ? "bg-gray-50 dark:bg-neutral-800/60" : ""}`}
-                            >
-                              <Avatar src={u.image} sizeClass="w-10 h-10" />
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1 text-sm font-semibold text-black dark:text-white">
-                                  <span className="truncate">{u.firstName} {u.lastName}</span>
-                                  {u.verified && <VerifiedBadge className="w-3.5 h-3.5" />}
-                                  {u.role === "moderator" && (
-                                    <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/30 px-1.5 rounded-full">MOD</span>
-                                  )}
-                                </div>
-                                <div className="text-xs text-gray-500 dark:text-neutral-400 truncate">@{u.username}</div>
-                              </div>
-                              <span
-                                className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${active ? "border-sky-500 bg-sky-500" : "border-gray-300 dark:border-neutral-600"}`}
-                              >
-                                {active && (
-                                  <svg className="w-3 h-3 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M5 12l5 5L20 7" />
-                                  </svg>
-                                )}
-                              </span>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-
                     <div className="border-t border-gray-100 dark:border-neutral-800">
-                      <Link
+                      <button
                         role="menuitem"
-                        href="/register"
-                        onClick={close}
-                        className="block px-4 py-3 text-sm font-semibold text-sky-600 dark:text-sky-400 hover:bg-gray-50 dark:hover:bg-neutral-800 transition"
+                        onClick={async () => {
+                          await signOut();
+                          close();
+                          router.replace("/login");
+                        }}
+                        className="w-full px-4 py-3 text-left text-sm font-semibold text-sky-600 dark:text-sky-400 hover:bg-gray-50 dark:hover:bg-neutral-800 transition"
                       >
-                        + Создать аккаунт
-                      </Link>
+                        Выйти из аккаунта
+                      </button>
                       <button
                         role="menuitem"
                         onClick={() => {

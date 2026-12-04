@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import { clearMediaFiles, deleteMediaFiles } from "@/lib/mediaStore";
 import type { PostMedia } from "@/lib/mediaStore";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 /* ------------------------------ Типы ------------------------------ */
 
@@ -88,13 +89,69 @@ export interface ToastItem {
 }
 
 export interface RegisterData {
+  email: string;
+  password: string;
   username: string;
   firstName: string;
   lastName: string;
   bio: string;
 }
 
-export type RegisterResult = { ok: true; id: number; username: string } | { ok: false; error: string };
+export type RegisterResult =
+  | { ok: true; username: string; emailConfirmationRequired: boolean }
+  | { ok: false; error: string };
+
+type AuthStatus = "loading" | "authenticated" | "unauthenticated" | "unconfigured" | "error";
+
+interface ProfileRow {
+  id: number;
+  username: string;
+  first_name: string;
+  last_name: string;
+  bio: string;
+  avatar_url: string;
+  role: "user" | "moderator";
+  verified: boolean;
+}
+
+const parseProfile = (value: unknown): ProfileRow | null => {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Partial<ProfileRow>;
+  if (
+    typeof row.id !== "number" ||
+    !Number.isSafeInteger(row.id) ||
+    typeof row.username !== "string" ||
+    typeof row.first_name !== "string" ||
+    typeof row.last_name !== "string" ||
+    typeof row.bio !== "string" ||
+    typeof row.avatar_url !== "string" ||
+    (row.role !== "user" && row.role !== "moderator") ||
+    typeof row.verified !== "boolean"
+  ) {
+    return null;
+  }
+  return {
+    id: row.id,
+    username: row.username,
+    first_name: row.first_name,
+    last_name: row.last_name,
+    bio: row.bio,
+    avatar_url: row.avatar_url,
+    role: row.role,
+    verified: row.verified,
+  };
+};
+
+const mapProfileToUser = (profile: ProfileRow): User => ({
+  id: profile.id,
+  username: profile.username,
+  firstName: profile.first_name,
+  lastName: profile.last_name,
+  bio: profile.bio,
+  image: profile.avatar_url,
+  role: profile.role,
+  verified: profile.verified,
+});
 
 export const REPORT_REASONS = [
   "Спам или реклама",
@@ -273,6 +330,8 @@ const SAMPLE_POSTS_VERSION = 1;
 
 interface AppContextType {
   ready: boolean;
+  authStatus: AuthStatus;
+  authError: string;
   posts: Post[];
   users: Record<number, User>;
   currentUser: User;
@@ -288,10 +347,11 @@ interface AppContextType {
   notifications: AppNotification[]; // только для текущего пользователя
   unreadCount: number;
   toasts: ToastItem[];
-  switchAccount: (id: number) => void;
+  signIn: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  signOut: () => Promise<void>;
   toggleTheme: () => void;
-  registerUser: (data: RegisterData) => RegisterResult;
-  updateUser: (id: number, firstName: string, lastName: string, bio: string) => void;
+  registerUser: (data: RegisterData) => Promise<RegisterResult>;
+  updateUser: (id: number, firstName: string, lastName: string, bio: string) => Promise<boolean>;
   addPost: (title: string, body: string, revealLikes: number, media?: PostMedia[]) => number;
   deletePost: (id: number) => void;
   toggleLike: (postId: number) => void;
@@ -362,6 +422,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [blockedUsers, setBlockedUsers] = useState<Record<number, number[]>>({});
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [accountReports, setAccountReports] = useState<AccountReport[]>([]);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>("loading");
+  const [authError, setAuthError] = useState("");
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [ready, setReady] = useState(false);
@@ -449,9 +511,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }
           setPosts(restored);
         }
-        if (typeof saved.currentUserId === "number" && merged[saved.currentUserId]) {
-          setCurrentUserId(saved.currentUserId);
-        }
         if (Array.isArray(saved.notifications)) setNotifications(saved.notifications);
         if (saved.bookmarks && typeof saved.bookmarks === "object") {
           const b: Record<number, number[]> = {};
@@ -525,6 +584,82 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setReady(true);
   }, []);
 
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      setAuthStatus("unconfigured");
+      setAuthError("Добавьте URL и публичный ключ Supabase в .env.local, чтобы включить авторизацию.");
+      return;
+    }
+
+    let active = true;
+    const loadSession = async (session: { user: { id: string } } | null) => {
+      if (!session) {
+        if (active) {
+          setCurrentUserId(1);
+          setAuthError("");
+          setAuthStatus("unauthenticated");
+        }
+        return;
+      }
+
+      setAuthStatus("loading");
+      setAuthError("");
+      try {
+        const [ownProfileResult, publicProfilesResult] = await Promise.all([
+          supabase.rpc("get_my_profile"),
+          supabase.from("profiles_public").select(
+            "id, username, first_name, last_name, bio, avatar_url, role, verified"
+          ),
+        ]);
+        if (ownProfileResult.error) throw ownProfileResult.error;
+        if (publicProfilesResult.error) throw publicProfilesResult.error;
+
+        const ownProfileData = Array.isArray(ownProfileResult.data)
+          ? ownProfileResult.data[0]
+          : ownProfileResult.data;
+        const ownProfile = parseProfile(ownProfileData);
+        if (!ownProfile) throw new Error("Профиль аккаунта не найден в базе данных.");
+
+        const profileUsers = (publicProfilesResult.data ?? [])
+          .map(parseProfile)
+          .filter((profile): profile is ProfileRow => profile !== null)
+          .map(mapProfileToUser);
+        if (!profileUsers.some((user) => user.id === ownProfile.id)) {
+          profileUsers.push(mapProfileToUser(ownProfile));
+        }
+
+        if (!active) return;
+        setUsers({ ...MOCK_USERS, ...Object.fromEntries(profileUsers.map((user) => [user.id, user])) });
+        setCurrentUserId(ownProfile.id);
+        setAuthStatus("authenticated");
+      } catch (error) {
+        if (!active) return;
+        setAuthError(error instanceof Error ? error.message : "Не удалось загрузить профиль из базы данных.");
+        setAuthStatus("error");
+      }
+    };
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      queueMicrotask(() => void loadSession(session));
+    });
+
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) {
+        setAuthError(error.message);
+        setAuthStatus("error");
+        return;
+      }
+      void loadSession(data.session);
+    });
+
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
+
   /* ---------- Сохранение: любое изменение сразу уходит в localStorage ---------- */
   useEffect(() => {
     if (!ready) return;
@@ -535,7 +670,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
           samplePostsVersion: SAMPLE_POSTS_VERSION,
           posts,
           users,
-          currentUserId,
           notifications,
           bookmarks,
           following,
@@ -597,38 +731,92 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   /* ---------- Аккаунты ---------- */
-  const switchAccount = useCallback((id: number) => setCurrentUserId(id), []);
   const toggleTheme = useCallback(() => setTheme((t) => (t === "light" ? "dark" : "light")), []);
 
   const updateUser = useCallback(
-    (id: number, firstName: string, lastName: string, bio: string) => {
+    async (id: number, firstName: string, lastName: string, bio: string) => {
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || id !== currentUserId) {
+        pushToast("Не удалось сохранить профиль: проверьте подключение и авторизацию.");
+        return false;
+      }
+      const { error } = await supabase
+        .from("profiles")
+        .update({ first_name: firstName, last_name: lastName, bio })
+        .eq("id", id);
+      if (error) {
+        pushToast(`Не удалось сохранить профиль: ${error.message}`);
+        return false;
+      }
       setUsers((prev) => ({ ...prev, [id]: { ...prev[id], firstName, lastName, bio } }));
-      pushToast("Профиль обновлён");
+      pushToast("Профиль сохранён");
+      return true;
     },
-    [pushToast]
+    [currentUserId, pushToast]
   );
 
   const registerUser = useCallback(
-    (data: RegisterData): RegisterResult => {
+    async (data: RegisterData): Promise<RegisterResult> => {
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) {
+        return { ok: false, error: "Авторизация не настроена. Добавьте переменные Supabase в .env.local." };
+      }
       const username = data.username.trim().toLowerCase();
+      const email = data.email.trim().toLowerCase();
       const firstName = data.firstName.trim();
       const lastName = data.lastName.trim();
+      if (!email || data.password.length < 8) {
+        return { ok: false, error: "Укажите email и пароль длиной не менее 8 символов." };
+      }
       if (!firstName || !lastName) return { ok: false, error: "Укажите имя и фамилию." };
       if (!/^[a-z0-9_.]{3,20}$/.test(username)) {
         return { ok: false, error: "Имя пользователя: от 3 до 20 символов, латиница, цифры, _ и точка." };
       }
-      if (Object.values(usersRef.current).some((u) => u.username.toLowerCase() === username)) {
+      if (Object.values(usersRef.current).some((u) => u.id < 1000 && u.username.toLowerCase() === username)) {
         return { ok: false, error: "Это имя пользователя уже занято." };
       }
-      const id = Math.max(...Object.keys(usersRef.current).map(Number)) + 1;
-      const user: User = { id, username, firstName, lastName, bio: data.bio.trim(), image: avatarFor(username) };
-      setUsers((prev) => ({ ...prev, [id]: user }));
-      setCurrentUserId(id);
-      pushToast(`Аккаунт @${username} создан`);
-      return { ok: true, id, username };
+      const { data: result, error } = await supabase.auth.signUp({
+        email,
+        password: data.password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          data: {
+            username,
+            first_name: firstName,
+            last_name: lastName,
+            bio: data.bio.trim(),
+          },
+        },
+      });
+      if (error) {
+        const message = error.message.toLowerCase().includes("username")
+          ? "Это имя пользователя уже занято или некорректно."
+          : error.message;
+        return { ok: false, error: message };
+      }
+      return { ok: true, username, emailConfirmationRequired: !result.session };
     },
-    [pushToast]
+    []
   );
+
+  const signIn = useCallback(async (email: string, password: string) => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      return { ok: false, error: "Авторизация не настроена. Добавьте переменные Supabase в .env.local." };
+    }
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    return error ? { ok: false, error: error.message } : { ok: true };
+  }, []);
+
+  const signOut = useCallback(async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      pushToast("Авторизация не настроена.");
+      return;
+    }
+    const { error } = await supabase.auth.signOut();
+    if (error) pushToast(`Не удалось выйти: ${error.message}`);
+  }, [pushToast]);
 
   /* ---------- Посты (после публикации не редактируются, только удаляются) ---------- */
   const addPost = useCallback(
@@ -958,10 +1146,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppContextType>(
     () => ({
-      ready, posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts,
+      ready, authStatus, authError, posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts,
       blockedUserIds, blockedByUserIds, messages, accountReports,
       notifications: myNotifications, unreadCount, toasts,
-      switchAccount, toggleTheme, registerUser, updateUser,
+      signIn, signOut, toggleTheme, registerUser, updateUser,
       addPost, deletePost, toggleLike, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,
@@ -969,10 +1157,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       markNotificationsRead, pushToast, resetData,
     }),
     [
-      ready, posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts,
+      ready, authStatus, authError, posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts,
       blockedUserIds, blockedByUserIds, messages, accountReports,
       myNotifications, unreadCount, toasts,
-      switchAccount, toggleTheme, registerUser, updateUser,
+      signIn, signOut, toggleTheme, registerUser, updateUser,
       addPost, deletePost, toggleLike, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,
