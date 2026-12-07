@@ -38,17 +38,6 @@ body {
   animation: insta-pop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
 }
 
-/* --- МАГИЧЕСКОЕ РАСКРЫТИЕ --- */
-@keyframes reveal-glow {
-  0% { box-shadow: inset 0 0 0 rgba(168, 85, 247, 0); }
-  20% { box-shadow: inset 0 0 30px rgba(168, 85, 247, 0.2); }
-  100% { box-shadow: inset 0 0 0 rgba(168, 85, 247, 0); }
-}
-
-.animate-reveal {
-  animation: reveal-glow 1.5s ease-out;
-}
-
 /* --- МЕНЮ АККАУНТОВ --- */
 @keyframes menu-in {
   from { opacity: 0; transform: translateY(-6px) scale(0.98); }
@@ -63,7 +52,6 @@ body {
 /* Если у человека включено «уменьшить движение», отключаем анимации */
 @media (prefers-reduced-motion: reduce) {
   .pop svg,
-  .animate-reveal,
   .account-menu {
     animation: none;
   }
@@ -120,95 +108,99 @@ body {
 }
 
 .winter-lights {
-  opacity: 0.85;
-  filter: drop-shadow(0 0 5px #ffc77570);
+  filter: drop-shadow(0 0 4px #ffc77590);
 }
 
-.reveal-dialog {
-  width: min(26rem, calc(100% - 2rem));
-  background: #160e25;
-  box-shadow: 0 0 80px #c7834655, 0 24px 90px #090512d9;
-  animation: reward-enter 520ms cubic-bezier(.15,.78,.2,1) both;
+.winter-lights path:not(:first-child) {
+  animation: garland-twinkle 4s ease-in-out infinite alternate;
 }
 
-.reveal-dialog::backdrop {
-  background: #100b1dbd;
-  backdrop-filter: blur(7px);
+.winter-lights path:nth-child(3) { animation-delay: -1.65s; }
+.winter-lights path:nth-child(4) { animation-delay: -2.8s; }
+
+.winter-lights-celebrate path:not(:first-child) {
+  animation: garland-celebration 2.4s ease-in-out both;
 }
 
-.reveal-stage {
-  background: radial-gradient(ellipse at 50% 25%, #70412699, transparent 65%),
-    linear-gradient(155deg, #2e1939, #160e25 76%);
+.winter-lights-celebrate path:nth-child(3) { animation-delay: 50ms; }
+.winter-lights-celebrate path:nth-child(4) { animation-delay: 100ms; }
+
+@keyframes garland-twinkle {
+  0%, 100% { opacity: .85; }
+  48% { opacity: .46; }
 }
 
-.reveal-rays {
+@keyframes garland-celebration {
+  0%, 40%, 74%, 100% { opacity: .75; }
+  20%, 57%, 83% { opacity: 1; filter: drop-shadow(0 0 9px currentColor) brightness(1.9); stroke-width: 13px; }
+}
+
+.post-reveal-active {
+  position: relative;
+  isolation: isolate;
+  animation: post-gold 2.4s ease-out both;
+}
+
+.post-reveal-avatar { display: inline-block; }
+.post-reveal-active .post-reveal-avatar {
+  animation: post-avatar-unlock 1.15s cubic-bezier(.16,.75,.28,1) both;
+}
+
+.post-reveal-effects {
   position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
   z-index: -1;
-  top: 6rem;
-  left: 50%;
-  width: 31rem;
-  height: 31rem;
-  background: repeating-conic-gradient(from 8deg, #f9c78155 0deg 6deg, transparent 10deg 32deg);
-  mask-image: radial-gradient(circle, #000 8%, #0009 28%, transparent 67%);
-  animation: reward-rays 2.5s ease-out both;
 }
 
-.reveal-medallion {
-  background: conic-gradient(from -24deg, #ad652b, #fff1b5, #c98743, #ffe6a0, #ad652b);
-  box-shadow: 0 0 0 5px #ffda9a36, 0 0 42px #ffba66a6;
-  animation: reward-medallion 860ms cubic-bezier(.2, .75, .23, 1) both;
-}
-
-.reveal-content { animation: reward-copy 620ms 240ms ease-out both; }
-
-.reveal-sparks {
+.post-reveal-rays {
   position: absolute;
-  z-index: -1;
-  top: 6rem;
-  left: 50%;
+  top: -5rem;
+  left: -5rem;
+  width: 16rem;
+  height: 16rem;
+  background: repeating-conic-gradient(#ffc66699 0deg 7deg, transparent 13deg 35deg);
+  mask-image: radial-gradient(circle, #000, #0006 36%, transparent 66%);
+  animation: post-rays 2.4s ease-out both;
 }
 
-.reveal-sparks i {
+.post-reveal-effects i {
   position: absolute;
-  width: 0.42rem;
-  height: 0.42rem;
-  background: #ffe5a3;
-  box-shadow: 0 0 11px #ffd180;
-  animation: reward-spark 1350ms var(--spark-delay) ease-out both;
+  top: 3rem;
+  left: 3rem;
+  width: .4rem;
+  height: .4rem;
+  background: #ffc466;
+  box-shadow: 0 0 .65rem #e18b29;
+  animation: post-spark 1.45s var(--delay) ease-out both;
 }
 
-.reveal-sparks i:nth-child(3n) { background: #e5b6ff; }
-
-@keyframes reward-enter {
-  from { opacity: 0; transform: translateY(1rem) scale(.88); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+@keyframes post-gold {
+  18% { box-shadow: inset 0 0 0 2px #ffcf79, inset 0 0 70px #ffb74c44; }
+  100% { box-shadow: inset 0 0 0 0 transparent; }
 }
 
-@keyframes reward-medallion {
-  0% { opacity: 0; transform: scale(.35) rotate(-25deg); }
-  62% { opacity: 1; transform: scale(1.13) rotate(5deg); }
-  100% { opacity: 1; transform: scale(1) rotate(0); }
+@keyframes post-avatar-unlock {
+  0% { opacity: .35; transform: scale(.7); }
+  46% { transform: scale(1.17); filter: drop-shadow(0 0 8px #ffaf46); }
+  100% { opacity: 1; transform: scale(1); }
 }
 
-@keyframes reward-rays {
-  from { opacity: 0; transform: translate(-50%, -50%) rotate(-32deg) scale(.45); }
-  26% { opacity: 1; }
-  to { opacity: .65; transform: translate(-50%, -50%) rotate(18deg) scale(1); }
+@keyframes post-rays {
+  from { opacity: 0; transform: rotate(-25deg) scale(.55); }
+  22% { opacity: 1; }
+  to { opacity: 0; transform: rotate(24deg) scale(1.24); }
 }
 
-@keyframes reward-copy {
-  from { opacity: 0; transform: translateY(.6rem); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes reward-spark {
-  0% { opacity: 0; transform: rotate(45deg) scale(.3); }
-  24% { opacity: 1; }
-  100% { opacity: 0; transform: translate(var(--spark-x), var(--spark-y)) rotate(190deg) scale(.15); }
+@keyframes post-spark {
+  from { opacity: 0; transform: translate(0, 0) rotate(45deg); }
+  28% { opacity: 1; }
+  to { opacity: 0; transform: translate(var(--x), var(--y)) rotate(160deg) scale(.25); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reveal-dialog, .reveal-medallion, .reveal-content, .reveal-rays { animation: none; }
-  .reveal-rays { transform: translate(-50%, -50%); }
-  .reveal-sparks { display: none; }
+  .winter-lights path:not(:first-child), .post-reveal-active, .post-reveal-active .post-reveal-avatar { animation: none; }
+  .post-reveal-effects { display: none; }
+  .post-reveal-active { box-shadow: inset 0 0 0 2px #df9c37; }
 }

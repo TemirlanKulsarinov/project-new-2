@@ -289,8 +289,7 @@ interface AppContextType {
   editPost: (id: number, title: string, body: string) => boolean;
   deletePost: (id: number) => void;
   toggleLike: (postId: number) => void;
-  revealedPost: { id: number; author: User } | null;
-  dismissReveal: () => void;
+  revealedPostId: number | null;
   toggleRepost: (postId: number) => void;
   toggleBookmark: (postId: number) => void;
   toggleFollow: (userId: number) => void;
@@ -363,8 +362,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [authStatus, setAuthStatus] = useState<AppContextType["authStatus"]>("loading");
-  const [revealedPost, setRevealedPost] = useState<AppContextType["revealedPost"]>(null);
-  const dismissReveal = useCallback(() => setRevealedPost(null), []);
+  const [revealedPostId, setRevealedPostId] = useState<number | null>(null);
+  useEffect(() => {
+    if (revealedPostId === null) return;
+    const timer = window.setTimeout(() => setRevealedPostId(null), 2400);
+    return () => window.clearTimeout(timer);
+  }, [revealedPostId]);
   const [ready, setReady] = useState(false);
 
   // Актуальные значения для действий, у которых есть побочные эффекты
@@ -732,8 +735,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       if (reveals) {
         addNotification({ userId: target.userId, type: "reveal", postId });
-        const author = usersRef.current[target.userId];
-        if (author) setRevealedPost({ id: postId, author });
+        setRevealedPostId(postId);
       }
     },
     [currentUserId, addNotification]
@@ -1003,7 +1005,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       blockedUserIds, blockedByUserIds, messages, accountReports,
       notifications: myNotifications, unreadCount, toasts,
       authStatus, signOut, toggleTheme, updateUser,
-      addPost, editPost, deletePost, toggleLike, revealedPost, dismissReveal, toggleRepost, toggleBookmark, toggleFollow,
+      addPost, editPost, deletePost, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,
       reportPost, reportComment, dismissReports, dismissCommentReports,
@@ -1014,7 +1016,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       blockedUserIds, blockedByUserIds, messages, accountReports,
       myNotifications, unreadCount, toasts,
       authStatus, signOut, toggleTheme, updateUser,
-      addPost, editPost, deletePost, toggleLike, revealedPost, dismissReveal, toggleRepost, toggleBookmark, toggleFollow,
+      addPost, editPost, deletePost, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,
       reportPost, reportComment, dismissReports, dismissCommentReports,

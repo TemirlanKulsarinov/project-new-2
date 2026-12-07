@@ -3,6 +3,7 @@ import React, { useContext, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AppContext } from "@/context/AppContext";
+import PostRevealEffect from "@/components/PostRevealEffect";
 import Avatar from "@/components/Avatar";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import ModeratorBadge from "@/components/ModeratorBadge";
@@ -25,7 +26,7 @@ export default function PostPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const {
-    ready, posts, users, currentUser, isModerator, deletePost, addComment, deleteComment,
+    ready, posts, users, revealedPostId, currentUser, isModerator, deletePost, addComment, deleteComment,
     reportPost, reportComment, pushToast, blockedUserIds, blockedByUserIds,
   } = useContext(AppContext);
 
@@ -75,6 +76,7 @@ export default function PostPage() {
   );
   const isOwn = post.userId === currentUser.id;
   const isAnon = post.isAnonymous;
+  const justRevealed = !isAnon && revealedPostId === post.id;
   const canDelete = isOwn || isModerator;
   const alreadyReported = post.reports.some((r) => r.userId === currentUser.id);
 
@@ -98,13 +100,14 @@ export default function PostPage() {
     <div className={cardClass}>
       <BackBar />
 
-      <div className="p-5 border-b border-gray-200 dark:border-neutral-800">
+      <div className={`p-5 border-b border-gray-200 dark:border-neutral-800 ${justRevealed ? "post-reveal-active" : ""}`}>
+        {justRevealed && <PostRevealEffect />}
         {/* Автор */}
         <div className="flex items-center gap-3 mb-4">
           {isAnon ? (
             <div className="w-11 h-11 rounded-full bg-gray-200 dark:bg-neutral-800 flex items-center justify-center text-gray-500 dark:text-gray-400 font-bold border border-gray-300 dark:border-neutral-700 shadow-inner">?</div>
           ) : (
-            <Link href={`/u/${author.username}`} aria-label={`Профиль ${author.username}`}>
+            <Link href={`/u/${author.username}`} aria-label={`Профиль ${author.username}`} className="post-reveal-avatar">
               <Avatar src={author.image} sizeClass="w-11 h-11" />
             </Link>
           )}

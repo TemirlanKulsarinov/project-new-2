@@ -1,5 +1,5 @@
 "use client";
-import React, { useCallback, useContext, useRef, useState } from "react";
+import React, { useCallback, useContext, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AppContext, FEED_PREFS_KEY } from "@/context/AppContext";
@@ -13,10 +13,17 @@ import { useDismiss } from "@/lib/useModal";
 const iconBtn =
   "w-10 h-10 flex items-center justify-center rounded-full text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-neutral-800 transition";
 
+// Загружаемые из браузера данные могут обновиться до гидратации шапки.
+const subscribeHydration = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
 export default function Header() {
   const {
-    ready, authStatus, posts, accountReports, currentUser, isModerator, theme, toggleTheme, resetData, signOut,
+    ready, authStatus, posts, accountReports, currentUser, isModerator, theme: currentTheme, toggleTheme, resetData, signOut,
   } = useContext(AppContext);
+  const hydrated = useSyncExternalStore(subscribeHydration, clientSnapshot, serverSnapshot);
+  const theme = hydrated ? currentTheme : "light";
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -65,6 +72,7 @@ export default function Header() {
           {/* Переключатель темы */}
           <button
             onClick={toggleTheme}
+            disabled={!hydrated || !ready}
             role="switch"
             aria-checked={theme === "dark"}
             aria-label={theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему"}
@@ -101,7 +109,7 @@ export default function Header() {
             </span>
           </button>
 
-          {!ready || authStatus === "loading" ? (
+          {!hydrated || !ready || authStatus === "loading" ? (
             <div className="w-28 h-10 rounded-full bg-gray-100 dark:bg-neutral-800 animate-pulse" />
           ) : authStatus !== "signed-in" ? (
             <Link href="/login" className="rounded-full border border-neutral-300 px-4 py-2 text-sm font-bold dark:border-neutral-700">
