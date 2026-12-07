@@ -31,6 +31,14 @@ const RIBBONS: Ribbon[] = [
 ];
 
 const unit = (text: string) => `${text}  •  `;
+const bulbColors = ["#fbbf64", "#f08794", "#91dfb6"];
+const textStyle = {
+  fontSize: 40,
+  fontWeight: 900,
+  letterSpacing: 3,
+  whiteSpace: "pre",
+  fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+} as const;
 
 const toneClass: Record<Ribbon["tone"], string> = {
   a: "stroke-neutral-950 dark:stroke-neutral-800",
@@ -38,26 +46,26 @@ const toneClass: Record<Ribbon["tone"], string> = {
   gradient: "",
 };
 
-function Background() {
-  const { revealedPostId } = useContext(AppContext);
+const RibbonBackground = React.memo(function RibbonBackground({ revealedPostId }: { revealedPostId: number | null }) {
   const textRefs = useRef<(SVGTextElement | null)[]>([]);
   const pathRefs = useRef<(SVGTextPathElement | null)[]>([]);
   const periods = useRef<number[]>([]);
 
   useEffect(() => {
     let frame = 0;
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let active = true;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     // Длина одного повтора надписи нужна, чтобы движение зацикливалось без скачков
     const measure = () => {
       periods.current = RIBBONS.map((_, i) => {
         const el = textRefs.current[i];
-        return el && typeof el.getComputedTextLength === "function" ? el.getComputedTextLength() / REPEATS : 0;
+        return el && typeof el.getComputedTextLength === "function" ? el.getComputedTextLength() : 0;
       });
     };
 
     // Текст догоняет прокрутку с инерцией: движение получается плавным
-    let current = reduceMotion ? 0 : window.scrollY;
+    let current = motion.matches ? 0 : Math.max(0, window.scrollY);
     let target = current;
 
     const render = () => {
@@ -66,7 +74,8 @@ function Background() {
         const tp = pathRefs.current[i];
         if (!tp || !period) return;
         const shift = (((current * r.speed * SCROLL_SPEED) % period) + period) % period;
-        tp.setAttribute("startOffset", String(shift - period));
+        const offset = (shift - period).toFixed(2);
+        if (tp.getAttribute("startOffset") !== offset) tp.setAttribute("startOffset", offset);
       });
     };
 
@@ -79,24 +88,33 @@ function Background() {
     };
 
     const onScroll = () => {
-      target = reduceMotion ? 0 : window.scrollY;
-      if (!frame) frame = requestAnimationFrame(tick);
+      target = motion.matches ? 0 : Math.max(0, window.scrollY);
+      if (motion.matches) {
+        current = 0;
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+        render();
+      } else if (!frame && target !== current) {
+        frame = requestAnimationFrame(tick);
+      }
     };
 
     measure();
     render();
     if (document.fonts?.ready) {
       document.fonts.ready.then(() => {
+        if (!active) return;
         measure();
         render();
       });
     }
 
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll, { passive: true });
+    motion.addEventListener("change", onScroll);
     return () => {
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
+      active = false;
+      motion.removeEventListener("change", onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
   }, []);
@@ -104,7 +122,7 @@ function Background() {
   return (
     <svg
       aria-hidden
-      className="fixed inset-0 w-full h-full pointer-events-none z-0"
+      className="ribbon-background"
       viewBox="0 0 1440 900"
       preserveAspectRatio="xMidYMid slice"
     >
@@ -128,29 +146,31 @@ function Background() {
             stroke={r.tone === "gradient" ? "url(#ribbon-gradient)" : undefined}
           />
           {(i === 1 || i === 4 || i === 5) && (
-            <g key={revealedPostId ?? "idle"} className={revealedPostId === null ? "winter-lights" : "winter-lights winter-lights-celebrate"} transform="translate(0 -34)">
+            <g className="winter-lights" transform="translate(0 -34)">
               <path d={r.d} stroke="#232c29" strokeWidth="2.25" />
-              {["#fbbf64", "#f08794", "#91dfb6"].map((color, index) => (
-                <path key={color} d={r.d} stroke={color} style={{ color }} strokeWidth="8"
-                  strokeLinecap="round" strokeDasharray="0.1 95.9" strokeDashoffset={index * 32} />
-              ))}
+              <g className="winter-lights-idle">
+                {bulbColors.map((color, index) => (
+                  <path key={color} d={r.d} stroke={color} strokeWidth="8"
+                    strokeLinecap="round" strokeDasharray="0.1 95.9" strokeDashoffset={index * 32} />
+                ))}
+              </g>
+              {revealedPostId !== null && (
+                <g key={revealedPostId} className="winter-lights-celebrate">
+                  {bulbColors.map((color, index) => (
+                    <g key={color} strokeLinecap="round" strokeDasharray="0.1 95.9" strokeDashoffset={index * 32}>
+                      <path d={r.d} strokeWidth="24" stroke={color} opacity=".25" />
+                      <path d={r.d} strokeWidth="13" stroke={color} opacity=".74" />
+                      <path d={r.d} strokeWidth="7" stroke="#fff6d8" />
+                    </g>
+                  ))}
+                </g>
+              )}
             </g>
           )}
-          <text
-            ref={(el) => {
-              textRefs.current[i] = el;
-            }}
-            dy="0.35em"
-            className="fill-white"
-            stroke="none"
-            style={{
-              fontSize: 40,
-              fontWeight: 900,
-              letterSpacing: 3,
-              whiteSpace: "pre",
-              fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
-            }}
-          >
+          <text ref={(el) => { textRefs.current[i] = el; }} visibility="hidden" style={textStyle}>
+            {unit(r.text)}
+          </text>
+          <text dy="0.35em" className="fill-white" stroke="none" style={textStyle}>
             <textPath
               ref={(el) => {
                 pathRefs.current[i] = el;
@@ -165,6 +185,9 @@ function Background() {
       ))}
     </svg>
   );
-}
+});
 
-export default React.memo(Background);
+export default function Background() {
+  const { revealedPostId } = useContext(AppContext);
+  return <RibbonBackground revealedPostId={revealedPostId} />;
+}
