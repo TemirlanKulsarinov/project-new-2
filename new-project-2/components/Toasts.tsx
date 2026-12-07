@@ -8,7 +8,7 @@ export default function Toasts() {
   return (
     <div
       aria-live="polite"
-      className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] flex flex-col items-center gap-2 pointer-events-none w-[min(26rem,calc(100vw-2rem))]"
+      className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] min-[1280px]:bottom-5 left-1/2 -translate-x-1/2 z-[60] flex flex-col items-center gap-2 pointer-events-none w-[min(26rem,calc(100vw-2rem))]"
     >
       {toasts.map((t) => (
         <div

@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  redirects() {
+    return [{ source: "/explore", destination: "/", permanent: true }];
+  },
   experimental: {
     agentFeedback: true,
   },

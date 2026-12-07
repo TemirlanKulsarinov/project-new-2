@@ -1,3 +1,5 @@
+import QuickActions from "@/components/QuickActions";
+import RevealCelebration from "@/components/RevealCelebration";
 import AccountGate from "@/components/AccountGate";
 import "./globals.css";
 import React, { Suspense } from "react";
@@ -49,7 +51,7 @@ export default function RootLayout({
           <Suspense fallback={<div className="h-16" aria-hidden />}>
             <Header />
           </Suspense>
-          <main className="relative z-10 max-w-2xl mx-auto min-h-screen pt-6 pb-10">
+          <main className="relative z-10 max-w-4xl mx-auto min-h-screen px-3 pt-4 pb-36 sm:px-5 sm:pt-6 min-[1280px]:pb-10">
             <Suspense fallback={<div className="min-h-[60vh]" aria-hidden />}>
               <AccountGate>{children}</AccountGate>
             </Suspense>
@@ -59,6 +61,8 @@ export default function RootLayout({
               SecretSpace · аккаунты хранятся на сервере, публикации и черновики — в браузере.
             </span>
           </footer>
+          <QuickActions />
+          <RevealCelebration />
           <Toasts />
         </AppProvider>
       </body>
