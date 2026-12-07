@@ -1,5 +1,7 @@
 "use client";
-import React, { useEffect, useRef } from "react";
+import React, { useContext, useEffect, useRef } from "react";
+
+import { AppContext } from "@/context/AppContext";
 
 interface Ribbon {
   id: string;
@@ -37,6 +39,7 @@ const toneClass: Record<Ribbon["tone"], string> = {
 };
 
 function Background() {
+  const { revealedPostId } = useContext(AppContext);
   const textRefs = useRef<(SVGTextElement | null)[]>([]);
   const pathRefs = useRef<(SVGTextPathElement | null)[]>([]);
   const periods = useRef<number[]>([]);
@@ -125,10 +128,10 @@ function Background() {
             stroke={r.tone === "gradient" ? "url(#ribbon-gradient)" : undefined}
           />
           {(i === 1 || i === 4 || i === 5) && (
-            <g className="winter-lights" transform="translate(0 -34)">
+            <g key={revealedPostId ?? "idle"} className={revealedPostId === null ? "winter-lights" : "winter-lights winter-lights-celebrate"} transform="translate(0 -34)">
               <path d={r.d} stroke="#232c29" strokeWidth="2.25" />
               {["#fbbf64", "#f08794", "#91dfb6"].map((color, index) => (
-                <path key={color} d={r.d} stroke={color} strokeWidth="8"
+                <path key={color} d={r.d} stroke={color} style={{ color }} strokeWidth="8"
                   strokeLinecap="round" strokeDasharray="0.1 95.9" strokeDashoffset={index * 32} />
               ))}
             </g>

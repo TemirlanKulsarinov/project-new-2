@@ -1,5 +1,4 @@
 import QuickActions from "@/components/QuickActions";
-import RevealCelebration from "@/components/RevealCelebration";
 import AccountGate from "@/components/AccountGate";
 import "./globals.css";
 import React, { Suspense } from "react";
@@ -62,7 +61,6 @@ export default function RootLayout({
             </span>
           </footer>
           <QuickActions />
-          <RevealCelebration />
           <Toasts />
         </AppProvider>
       </body>
