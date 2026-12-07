@@ -59,8 +59,8 @@ export default function AccountForm({ registering = false }: { registering?: boo
             </label>
           </>
         )}
-        <label className={labelClass}>Email
-          <input className={inputClass} name="email" type="email" autoComplete={registering ? "email" : "username"} required maxLength={254} />
+        <label className={labelClass}>{registering ? "Email" : "Email или @логин"}
+          <input className={inputClass} name={registering ? "email" : "identifier"} type={registering ? "email" : "text"} autoComplete={registering ? "email" : "username"} required maxLength={254} />
         </label>
         <label className={labelClass}>Пароль
           <input className={inputClass} name="password" type="password" required minLength={8} maxLength={128}

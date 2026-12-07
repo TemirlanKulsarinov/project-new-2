@@ -1,5 +1,5 @@
 "use client";
-import React, { useCallback, useContext, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import React, { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AppContext, FEED_PREFS_KEY } from "@/context/AppContext";
@@ -38,6 +38,25 @@ export default function Header() {
   const menuRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, close, menuRef);
+
+  const [feedHeaderHidden, setFeedHeaderHidden] = useState(false);
+  useEffect(() => {
+    if (pathname !== "/") return;
+    let anchor = Math.max(0, window.scrollY);
+    const onScroll = () => {
+      const y = Math.max(0, window.scrollY);
+      if (y <= 72 || y <= anchor - 8) {
+        setFeedHeaderHidden(false);
+      } else if (y >= anchor + 8) {
+        setFeedHeaderHidden(true);
+      } else {
+        return;
+      }
+      anchor = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [pathname]);
 
   const pendingReports =
     posts.filter((p) => p.reports.length > 0).length +
@@ -83,14 +102,13 @@ export default function Header() {
   );
 
   return (
-    <header className="glass-header">
+    <header className="glass-header" data-feed-hidden={pathname === "/" && feedHeaderHidden && !open}>
       <div className="glass-header-panel">
         {/* Логотип в левом углу */}
-        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a
-          href="/"
-          onClick={onLogoClick}
-          aria-label="SecretSpace: обновить ленту"
+          href={authStatus === "signed-in" ? "/" : "/login"}
+          onClick={authStatus === "signed-in" ? onLogoClick : undefined}
+          aria-label={authStatus === "signed-in" ? "SecretSpace: обновить ленту" : "SecretSpace: вход"}
           className="flex items-center gap-2 text-base font-bold tracking-tight text-black dark:text-white hover:opacity-70 transition flex-shrink-0"
         >
           <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-600 via-fuchsia-500 to-orange-500 flex items-center justify-center" aria-hidden>

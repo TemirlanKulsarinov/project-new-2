@@ -94,30 +94,39 @@ export async function POST(request: NextRequest) {
   }
   if (!body || (body.action !== "register" && body.action !== "login")) return reply({ error: "Проверьте данные формы." }, 400);
   const email = value(body, "email").trim().toLowerCase();
+  const identifier = value(body, "identifier").trim().toLowerCase() || email;
+  const usernameLogin = identifier.replace(/^@/, "");
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const usernamePattern = /^[a-z0-9_.]{3,20}$/;
+  const byUsername = body.action === "login" && usernamePattern.test(usernameLogin);
+  const validIdentifier = body.action === "register"
+    ? email.length <= 254 && emailPattern.test(email)
+    : byUsername || (identifier.length <= 254 && emailPattern.test(identifier));
   const password = value(body, "password");
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8 || password.length > 128) {
-    return reply({ error: "Укажите корректный email и пароль длиной от 8 до 128 символов." }, 400);
+  if (!validIdentifier || password.length < 8 || password.length > 128) {
+    return reply({ error: "Проверьте данные входа и длину пароля (от 8 до 128 символов)." }, 400);
   }
 
   const username = value(body, "username").trim().toLowerCase();
   const profile = profileFields(body);
-  if (body.action === "register" && (!profile || !/^[a-z0-9_.]{3,20}$/.test(username))) {
+  if (body.action === "register" && (!profile || !usernamePattern.test(username))) {
     return reply({ error: "Укажите имя, фамилию и логин из 3–20 символов: латиница, цифры, точка или подчёркивание." }, 400);
   }
   if (body.action === "register" && demoUsernames.has(username)) {
     return reply({ error: "Имя пользователя уже используется." }, 409);
   }
-  if (!await allowAttempt(`auth:${digest(email)}`, 10) || !await allowAttempt("auth:total", 300)) {
+  if (!await allowAttempt("auth:total", 300)) {
     return reply({ error: "Слишком много попыток. Повторите через 15 минут." }, 429);
   }
 
   const session = await browserSession(request);
-  const maxAccountsError = "В этом браузере уже сохранено 12 аккаунтов. Выйдите из всех аккаунтов, чтобы освободить место.";
+  const maxAccountsError = "В этом браузере уже сохранено 12 аккаунтов. Выйдите из одного аккаунта, чтобы освободить место.";
   if (body.action === "register" && session.saved.length >= MAX_SAVED_SESSIONS) return reply({ error: maxAccountsError }, 409);
 
   const db = await database();
   let id: number;
   if (body.action === "register" && profile) {
+    if (!await allowAttempt(`auth:${digest(email)}`, 10)) return reply({ error: "Слишком много попыток. Повторите через 15 минут." }, 429);
     const hash = await hashPassword(password);
     const result = await db.execute({ sql: `
       INSERT INTO accounts (email, username, first_name, last_name, bio, password_hash)
@@ -127,10 +136,16 @@ export async function POST(request: NextRequest) {
     if (!inserted) return reply({ error: "Email или имя пользователя уже используется." }, 409);
     id = Number(inserted.id);
   } else {
-    const result = await db.execute({ sql: "SELECT id, password_hash FROM accounts WHERE email = ?", args: [email] });
+    const result = await db.execute({
+      sql: byUsername ? "SELECT id, email, password_hash FROM accounts WHERE username = ?"
+        : "SELECT id, email, password_hash FROM accounts WHERE email = ?",
+      args: [byUsername ? usernameLogin : identifier],
+    });
     const account = result.rows[0];
+    const attemptKey = account ? String(account.email) : byUsername ? usernameLogin : identifier;
+    if (!await allowAttempt(`auth:${digest(attemptKey)}`, 10)) return reply({ error: "Слишком много попыток. Повторите через 15 минут." }, 429);
     const matches = await passwordMatches(password, account?.password_hash as string | undefined);
-    if (!account || !matches) return reply({ error: "Неверный email или пароль." }, 401);
+    if (!account || !matches) return reply({ error: "Неверный логин или пароль." }, 401);
     id = Number(account.id);
   }
 

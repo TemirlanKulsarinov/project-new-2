@@ -78,6 +78,21 @@ export default function PostPage() {
   const isAnon = post.isAnonymous;
   const justRevealed = !isAnon && revealedPostId === post.id;
   const canDelete = isOwn || isModerator;
+  const deleteAction = canDelete && (confirmDelete ? (
+    <span className="flex items-center gap-1">
+      <button
+        onClick={() => { deletePost(post.id); router.push("/"); }}
+        className="text-sm font-bold px-3 py-1.5 rounded-lg bg-red-500 text-white"
+      >
+        Да, удалить
+      </button>
+      <button onClick={() => setConfirmDelete(false)} className={ghostBtn}>Отмена</button>
+    </span>
+  ) : (
+    <button onClick={() => setConfirmDelete(true)} className="text-sm font-semibold px-3 py-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20">
+      {isOwn ? "Удалить" : "Удалить как модератор"}
+    </button>
+  ));
   const alreadyReported = post.reports.some((r) => r.userId === currentUser.id);
 
   const submitComment = (e?: React.FormEvent) => {
@@ -135,7 +150,6 @@ export default function PostPage() {
         <h1 className="text-xl font-bold text-black dark:text-white mb-1 break-words">{post.title}</h1>
         <p className="text-[15px] text-gray-800 dark:text-gray-200 leading-relaxed whitespace-pre-wrap break-words">{post.body}</p>
         <PostMediaGallery media={post.media} />
-        {isOwn && <PostEditor key={post.id} post={post} />}
 
         {isAnon && (
           <div className="mt-4">
@@ -146,7 +160,7 @@ export default function PostPage() {
               />
             </div>
             <p className="mt-2 text-xs font-semibold text-purple-700 dark:text-purple-400">
-              Автор раскроется после {post.revealLikes} {plural(post.revealLikes, ["лайка", "лайков", "лайков"])}. Сейчас: {post.likes}.
+              Автор раскроется после {post.revealLikes} {plural(post.revealLikes, ["лайка", "лайков", "лайков"])}.
             </p>
           </div>
         )}
@@ -177,7 +191,7 @@ export default function PostPage() {
             {visibleComments.length} {plural(visibleComments.length, ["комментарий", "комментария", "комментариев"])}
           </span>
 
-          <div className="ml-auto flex items-center gap-1 flex-wrap justify-end">
+          <div className="ml-auto flex items-center gap-1 flex-wrap justify-end has-[form]:w-full">
             {!isOwn && (
               <button
                 onClick={() => setReportTarget({ type: "post" })}
@@ -187,22 +201,7 @@ export default function PostPage() {
                 {alreadyReported ? "Жалоба отправлена" : "Пожаловаться"}
               </button>
             )}
-            {canDelete &&
-              (confirmDelete ? (
-                <span className="flex items-center gap-1">
-                  <button
-                    onClick={() => { deletePost(post.id); router.push("/"); }}
-                    className="text-sm font-bold px-3 py-1.5 rounded-lg bg-red-500 text-white"
-                  >
-                    Да, удалить
-                  </button>
-                  <button onClick={() => setConfirmDelete(false)} className={ghostBtn}>Отмена</button>
-                </span>
-              ) : (
-                <button onClick={() => setConfirmDelete(true)} className="text-sm font-semibold px-3 py-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20">
-                  {isOwn ? "Удалить" : "Удалить как модератор"}
-                </button>
-              ))}
+            {isOwn ? <PostEditor key={post.id} post={post}>{deleteAction}</PostEditor> : deleteAction}
           </div>
         </div>
       </div>

@@ -233,6 +233,14 @@ body {
   pointer-events: none;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .glass-header { transition: transform .2s ease; }
+}
+
+.glass-header[data-feed-hidden="true"]:not(:focus-within) {
+  transform: translateY(calc(-100% - 2rem));
+}
+
 .glass-header-panel {
   --glass-ink: #302947;
   --glass-hover: #fff9;
