@@ -36,7 +36,7 @@ export default function NotificationsBell() {
         aria-label={unreadCount ? `Уведомления: ${unreadCount} новых` : "Уведомления"}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="relative w-10 h-10 flex items-center justify-center rounded-full text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-neutral-800 transition"
+        className="glass-icon relative"
       >
         <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
@@ -50,7 +50,7 @@ export default function NotificationsBell() {
       </button>
 
       {open && (
-        <div className="account-menu absolute right-0 mt-2 w-[min(22rem,calc(100vw-2rem))] bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="account-menu absolute -right-8 sm:right-0 mt-2 w-[min(22rem,calc(100vw-2rem))] bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-2xl shadow-2xl overflow-hidden">
           <div className="px-4 py-3 flex items-center justify-between border-b border-gray-100 dark:border-neutral-800">
             <h2 className="font-bold text-black dark:text-white">Уведомления</h2>
             {unreadCount > 0 && (

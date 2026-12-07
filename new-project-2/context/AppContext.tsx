@@ -579,7 +579,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /* ---------- Тосты и уведомления ---------- */
   const pushToast = useCallback((text: string) => {
     const id = nextId();
-    setToasts((prev) => [...prev, { id, text }]);
+    setToasts((prev) => [...prev.slice(-1), { id, text }]);
     setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3600);
   }, []);
 

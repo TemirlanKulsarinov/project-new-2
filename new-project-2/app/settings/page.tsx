@@ -66,7 +66,7 @@ function SettingsForm({ currentUser }: { currentUser: User }) {
       </div>
 
       <div className="flex justify-end pt-1">
-        <button type="submit" disabled={saving} className={primaryBtn}>{saving ? "Сохраняем…" : "Сохранить"}</button>
+        <button type="submit" disabled={saving} className={`${primaryBtn} outline-2 outline-offset-2 outline-transparent transition-[outline-color] hover:outline-violet-500 focus-visible:outline-violet-500`}>{saving ? "Сохраняем…" : "Сохранить"}</button>
       </div>
     </form>
   );

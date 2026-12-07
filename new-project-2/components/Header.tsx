@@ -1,5 +1,5 @@
 "use client";
-import React, { useCallback, useContext, useRef, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useContext, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AppContext, FEED_PREFS_KEY } from "@/context/AppContext";
@@ -10,8 +10,12 @@ import NotificationsBell from "@/components/NotificationsBell";
 import { FEED_ROTATION_KEY } from "@/lib/trends";
 import { useDismiss } from "@/lib/useModal";
 
-const iconBtn =
-  "w-10 h-10 flex items-center justify-center rounded-full text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-neutral-800 transition";
+const navigation = [
+  { href: "/", label: "Обзор", icon: "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" },
+  { href: "/following", label: "Подписки", icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M20 8v6m-3-3h6" },
+  { href: "/messages", label: "Сообщения", icon: "M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 21l1.8-5.4a8.5 8.5 0 1 1 16.2-4.1Z" },
+  { href: "/saved", label: "Сохранённое", icon: "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" },
+];
 
 // Загружаемые из браузера данные могут обновиться до гидратации шапки.
 const subscribeHydration = () => () => {};
@@ -25,6 +29,9 @@ export default function Header() {
   const hydrated = useSyncExternalStore(subscribeHydration, clientSnapshot, serverSnapshot);
   const theme = hydrated ? currentTheme : "light";
   const pathname = usePathname();
+  const activeIndex = navigation.findIndex(({ href }) =>
+    href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`)
+  );
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
@@ -50,15 +57,15 @@ export default function Header() {
   };
 
   return (
-    <header className="bg-white/80 dark:bg-black/80 backdrop-blur-md sticky top-0 z-40 border-b border-gray-200 dark:border-neutral-800 transition-colors">
-      <div className="h-16 px-4 sm:px-6 flex justify-between items-center gap-3">
+    <header className="glass-header">
+      <div className="glass-header-panel">
         {/* Логотип в левом углу */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a
           href="/"
           onClick={onLogoClick}
           aria-label="SecretSpace: обновить ленту"
-          className="flex items-center gap-2 text-xl font-bold tracking-tight text-black dark:text-white hover:opacity-70 transition flex-shrink-0"
+          className="flex items-center gap-2 text-base font-bold tracking-tight text-black dark:text-white hover:opacity-70 transition flex-shrink-0"
         >
           <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-violet-600 via-fuchsia-500 to-orange-500 flex items-center justify-center" aria-hidden>
             <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="currentColor">
@@ -66,96 +73,72 @@ export default function Header() {
               <path d="M7 19l1.7-5h6.6L17 19z" />
             </svg>
           </span>
-          <span className="hidden sm:inline">SecretSpace</span>
+          <span className="hidden lg:inline">SecretSpace</span>
         </a>
 
-        <div className="flex items-center gap-1">
-          {/* Переключатель темы */}
+        {hydrated && ready && authStatus === "signed-in" && (
+          <nav aria-label="Основное меню" className="glass-slider" data-active={activeIndex >= 0}
+            style={{ "--glass-index": Math.max(0, activeIndex) } as CSSProperties}>
+            <span className="glass-slider-indicator" aria-hidden="true" />
+            {navigation.map(({ href, label, icon }, index) => (
+              <Link key={href} href={href} aria-label={label} title={label}
+                aria-current={activeIndex === index ? "page" : undefined}
+                className="glass-nav-link">
+                <svg className="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d={icon} />
+                </svg>
+                <span className="hidden md:inline">{label}</span>
+              </Link>
+            ))}
+          </nav>
+        )}
+
+        <div className="glass-header-controls">
           <button
+            type="button"
             onClick={toggleTheme}
             disabled={!hydrated || !ready}
             role="switch"
             aria-checked={theme === "dark"}
             aria-label={theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему"}
-            className={`relative w-[58px] h-8 mr-1 rounded-full overflow-hidden flex-shrink-0 transition-colors duration-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 ${
-              theme === "dark"
-                ? "bg-gradient-to-br from-indigo-950 to-violet-900"
-                : "bg-gradient-to-br from-sky-300 to-amber-200"
-            }`}
+            className="glass-icon"
           >
-            <span className={`absolute inset-0 transition-opacity duration-500 ${theme === "dark" ? "opacity-100" : "opacity-0"}`}>
-              <span className="absolute left-2 top-2 w-[3px] h-[3px] rounded-full bg-white/90" />
-              <span className="absolute left-4 top-5 w-0.5 h-0.5 rounded-full bg-white/70" />
-              <span className="absolute left-3 top-[22px] w-[3px] h-[3px] rounded-full bg-white/60" />
-            </span>
-            <span className={`absolute inset-0 transition-opacity duration-500 ${theme === "dark" ? "opacity-0" : "opacity-100"}`}>
-              <span className="absolute right-2 bottom-1.5 w-4 h-2 rounded-full bg-white/80" />
-              <span className="absolute right-4 bottom-3 w-3 h-1.5 rounded-full bg-white/60" />
-            </span>
-            <span
-              className={`absolute top-1 left-1 w-6 h-6 rounded-full flex items-center justify-center shadow-md transition-all duration-500 ease-[cubic-bezier(0.34,1.4,0.64,1)] ${
-                theme === "dark" ? "translate-x-[26px] bg-slate-100 text-indigo-900" : "translate-x-0 bg-amber-400 text-white"
-              }`}
-            >
+            <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               {theme === "dark" ? (
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                  <path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" />
-                </svg>
+                <>
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19" />
+                </>
               ) : (
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
-                  <circle cx="12" cy="12" r="4" fill="currentColor" />
-                  <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-                </svg>
+                <path d="M20.8 15.4A9 9 0 0 1 8.6 3.2a9 9 0 1 0 12.2 12.2Z" />
               )}
-            </span>
+            </svg>
           </button>
 
           {!hydrated || !ready || authStatus === "loading" ? (
-            <div className="w-28 h-10 rounded-full bg-gray-100 dark:bg-neutral-800 animate-pulse" />
+            <div className="h-8 w-14 animate-pulse rounded-full bg-violet-500/10" aria-hidden="true" />
           ) : authStatus !== "signed-in" ? (
-            <Link href="/login" className="rounded-full border border-neutral-300 px-4 py-2 text-sm font-bold dark:border-neutral-700">
-              Войти
-            </Link>
+            <Link href="/login" className="glass-sign-in">Войти</Link>
           ) : (
             <>
-              <Link
-                href="/following"
-                aria-label="Подписки"
-                title="Подписки"
-                className={`${iconBtn} ${pathname === "/following" ? "text-purple-600 dark:text-purple-400" : ""}`}
-              >
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2" />
-                  <circle cx="9" cy="7" r="4" />
-                  <path d="M20 8v6M23 11h-6" />
-                </svg>
-              </Link>
-              <Link
-                href="/saved"
-                aria-label="Сохранённое"
-                title="Сохранённое"
-                className={`${iconBtn} ${pathname === "/saved" ? "text-amber-500 dark:text-amber-400" : ""}`}
-              >
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill={pathname === "/saved" ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2z" />
-                </svg>
-              </Link>
               <NotificationsBell />
 
-              <div className="relative ml-1" ref={menuRef}>
+              <div className="relative" ref={menuRef}>
                 <button
                   onClick={() => setOpen((o) => !o)}
                   aria-haspopup="menu"
                   aria-expanded={open}
                   aria-label="Меню аккаунта"
-                  className="flex items-center gap-2 p-1 sm:pr-3 rounded-full border border-gray-200 dark:border-neutral-800 bg-gray-50 dark:bg-neutral-900 hover:bg-gray-100 dark:hover:bg-neutral-800 transition"
+                  className="glass-account"
                 >
-                  <Avatar src={currentUser.image} sizeClass="w-8 h-8" />
-                  <span className="hidden sm:inline text-sm font-semibold text-gray-900 dark:text-gray-100 max-w-[90px] truncate">
+                  <Avatar src={currentUser.image} sizeClass="w-7 h-7" />
+                  <span className="hidden lg:inline text-sm font-semibold text-gray-900 dark:text-gray-100 max-w-[90px] truncate">
                     {currentUser.firstName}
                   </span>
                   <svg
-                    className={`hidden sm:block w-4 h-4 text-gray-500 transition-transform ${open ? "rotate-180" : ""}`}
+                    className={`hidden lg:block w-4 h-4 text-gray-500 transition-transform ${open ? "rotate-180" : ""}`}
                     viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
                   >
                     <path d="M6 9l6 6 6-6" />
@@ -182,8 +165,6 @@ export default function Header() {
 
                     {[
                       { href: `/u/${currentUser.username}`, label: "Мой профиль" },
-                      { href: "/following", label: "Подписки" },
-                      { href: "/saved", label: "Сохранённое" },
                       { href: "/settings", label: "Настройки профиля" },
                     ].map((item) => (
                       <Link
