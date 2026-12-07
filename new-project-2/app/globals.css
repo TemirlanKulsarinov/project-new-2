@@ -15,7 +15,8 @@
 body {
   background-color: var(--bg-color);
   transition: background-color 0.3s ease;
-  overflow-x: hidden;
+  overflow-x: clip;
+  isolation: isolate;
 }
 
 /* --- ЛАЙК В СТИЛЕ ИНСТАГРАМ --- */
@@ -109,21 +110,34 @@ body {
 
 .ribbon-background {
   position: fixed;
-  inset: 0 auto auto 0;
-  width: 100%;
-  height: 100lvh;
+  inset: 0;
   overflow: hidden;
-  contain: strict;
   pointer-events: none;
-  z-index: 0;
+  z-index: -1;
 }
 
-.winter-lights-idle path {
-  animation: garland-twinkle 4.8s ease-in-out infinite alternate;
+.ribbon-artwork {
+  position: absolute;
+  inset: -16px 0;
+  transform: translate3d(0, 0, 0);
 }
 
-.winter-lights-idle path:nth-child(2) { animation-delay: -1.65s; }
-.winter-lights-idle path:nth-child(3) { animation-delay: -2.8s; }
+.ribbon-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+
+.winter-lights-idle {
+  opacity: .44;
+  animation: garland-twinkle 5.4s ease-in-out infinite;
+}
+
+.winter-lights-idle:nth-child(4) { animation-delay: -1.8s; }
+.winter-lights-idle:nth-child(5) { animation-delay: -3.6s; }
 
 .winter-lights-celebrate {
   opacity: 0;
@@ -131,14 +145,14 @@ body {
 }
 
 @keyframes garland-twinkle {
-  from { opacity: .9; }
-  to { opacity: .7; }
+  0%, 65%, 100% { opacity: .44; }
+  28% { opacity: 1; }
 }
 
 @keyframes garland-celebration {
   0%, 100% { opacity: 0; }
-  18%, 50%, 79% { opacity: .94; }
-  34%, 65% { opacity: .12; }
+  18%, 50%, 79% { opacity: 1; }
+  34%, 65% { opacity: .18; }
 }
 
 .post-reveal-active {
@@ -206,7 +220,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .winter-lights-idle path, .winter-lights-celebrate, .post-reveal-active, .post-reveal-active .post-reveal-avatar { animation: none; }
+  .winter-lights-idle, .winter-lights-celebrate, .post-reveal-active, .post-reveal-active .post-reveal-avatar { animation: none; }
   .post-reveal-effects { display: none; }
   .post-reveal-active { box-shadow: inset 0 0 0 2px #df9c37; }
 }
