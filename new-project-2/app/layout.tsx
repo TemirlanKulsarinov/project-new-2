@@ -60,7 +60,9 @@ export default function RootLayout({
               SecretSpace · аккаунты хранятся на сервере, публикации и черновики — в браузере.
             </span>
           </footer>
-          <QuickActions />
+          <Suspense>
+            <QuickActions />
+          </Suspense>
           <Toasts />
         </AppProvider>
       </body>

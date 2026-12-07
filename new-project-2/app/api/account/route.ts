@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  accountPayload, allowAttempt, database, digest, endSession, getAccountId,
-  hashPassword, passwordMatches, SESSION_COOKIE, SESSION_SECONDS, startSession,
+  accountPayload, allowAttempt, database, digest, endSessions, getAccountId,
+  hashPassword, MAX_SAVED_SESSIONS, passwordMatches, SAVED_SESSIONS_COOKIE,
+  savedSessions, SESSION_COOKIE, SESSION_SECONDS, startSession,
 } from "@/lib/server/accounts";
 
 
@@ -12,6 +13,36 @@ const demoUsernames = new Set([
 
 function reply(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+const guest = { user: null, profiles: [], savedAccounts: [] };
+type SavedSessions = Awaited<ReturnType<typeof savedSessions>>;
+
+async function browserSession(request: NextRequest) {
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  const id = await getAccountId(token);
+  const backups = request.cookies.get(SAVED_SESSIONS_COOKIE)?.value;
+  const saved = id === undefined ? [] : await savedSessions(backups, id);
+  return { id, token, saved };
+}
+
+function sessionReply(request: NextRequest, response: NextResponse, token: string, saved: SavedSessions) {
+  const options = {
+    httpOnly: true, secure: request.nextUrl.protocol === "https:", sameSite: "lax" as const,
+    path: "/", maxAge: SESSION_SECONDS,
+  };
+  response.cookies.set(SESSION_COOKIE, token, { ...options, maxAge: token ? SESSION_SECONDS : 0 });
+  const backups = saved.map((entry) => entry.token).join(".");
+  response.cookies.set(SAVED_SESSIONS_COOKIE, backups, { ...options, maxAge: backups ? SESSION_SECONDS : 0 });
+  return response;
+}
+
+async function keepPrevious(session: Awaited<ReturnType<typeof browserSession>>, nextId: number) {
+  const { id, token, saved } = session;
+  const remaining = saved.filter((entry) => entry.id !== nextId);
+  if (id === undefined || id === nextId || !token) return remaining;
+  // Сохраняем прежнюю сессию с её исходным сроком действия.
+  return savedSessions([token, ...remaining.map((entry) => entry.token)].join("."), nextId);
 }
 
 function originAllowed(request: NextRequest) {
@@ -46,13 +77,21 @@ function profileFields(body: Record<string, unknown>) {
 }
 
 export async function GET(request: NextRequest) {
-  const id = await getAccountId(request.cookies.get(SESSION_COOKIE)?.value);
-  return reply(id === undefined ? { user: null, profiles: [] } : await accountPayload(id));
+  const { id, saved } = await browserSession(request);
+  return reply(id === undefined ? guest : await accountPayload(id, saved));
 }
 
 export async function POST(request: NextRequest) {
   if (!originAllowed(request)) return reply({ error: "Запрос отклонён." }, 403);
   const body = await fields(request);
+  if (body?.action === "switch") {
+    const session = await browserSession(request);
+    if (session.id === undefined) return reply({ error: "Войдите снова, чтобы сменить аккаунт." }, 401);
+    const target = session.saved.find(({ profile }) => profile.username === body.username);
+    if (!target) return reply({ error: "Сессия этого аккаунта истекла. Войдите в него снова." }, 404);
+    const saved = await keepPrevious(session, target.id);
+    return sessionReply(request, reply(await accountPayload(target.id, saved)), target.token, saved);
+  }
   if (!body || (body.action !== "register" && body.action !== "login")) return reply({ error: "Проверьте данные формы." }, 400);
   const email = value(body, "email").trim().toLowerCase();
   const password = value(body, "password");
@@ -71,6 +110,10 @@ export async function POST(request: NextRequest) {
   if (!await allowAttempt(`auth:${digest(email)}`, 10) || !await allowAttempt("auth:total", 300)) {
     return reply({ error: "Слишком много попыток. Повторите через 15 минут." }, 429);
   }
+
+  const session = await browserSession(request);
+  const maxAccountsError = "В этом браузере уже сохранено 12 аккаунтов. Выйдите из всех аккаунтов, чтобы освободить место.";
+  if (body.action === "register" && session.saved.length >= MAX_SAVED_SESSIONS) return reply({ error: maxAccountsError }, 409);
 
   const db = await database();
   let id: number;
@@ -91,17 +134,17 @@ export async function POST(request: NextRequest) {
     id = Number(account.id);
   }
 
-  const token = await startSession(id, request.cookies.get(SESSION_COOKIE)?.value);
-  const response = reply(await accountPayload(id), body.action === "register" ? 201 : 200);
-  response.cookies.set(SESSION_COOKIE, token, {
-    httpOnly: true, secure: request.nextUrl.protocol === "https:", sameSite: "lax", path: "/", maxAge: SESSION_SECONDS,
-  });
-  return response;
+  const priorSaved = session.saved.find((entry) => entry.id === id);
+  if (session.id !== id && !priorSaved && session.saved.length >= MAX_SAVED_SESSIONS) return reply({ error: maxAccountsError }, 409);
+  const saved = await keepPrevious(session, id);
+  const token = await startSession(id, session.id === id ? session.token : priorSaved?.token);
+  const response = reply(await accountPayload(id, saved), body.action === "register" ? 201 : 200);
+  return sessionReply(request, response, token, saved);
 }
 
 export async function PATCH(request: NextRequest) {
   if (!originAllowed(request)) return reply({ error: "Запрос отклонён." }, 403);
-  const id = await getAccountId(request.cookies.get(SESSION_COOKIE)?.value);
+  const { id, saved } = await browserSession(request);
   if (id === undefined) return reply({ error: "Войдите, чтобы сохранить профиль." }, 401);
   const body = await fields(request);
   const profile = body && profileFields(body);
@@ -111,13 +154,13 @@ export async function PATCH(request: NextRequest) {
     sql: "UPDATE accounts SET first_name = ?, last_name = ?, bio = ? WHERE id = ?",
     args: [profile.firstName, profile.lastName, profile.bio, id],
   });
-  return reply(await accountPayload(id));
+  return reply(await accountPayload(id, saved));
 }
 
 export async function DELETE(request: NextRequest) {
   if (!originAllowed(request)) return reply({ error: "Запрос отклонён." }, 403);
-  await endSession(request.cookies.get(SESSION_COOKIE)?.value);
-  const response = reply({ user: null, profiles: [] });
-  response.cookies.delete(SESSION_COOKIE);
-  return response;
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  const saved = await savedSessions(request.cookies.get(SAVED_SESSIONS_COOKIE)?.value);
+  await endSessions([...(token ? [token] : []), ...saved.map((entry) => entry.token)]);
+  return sessionReply(request, reply(guest), "", []);
 }

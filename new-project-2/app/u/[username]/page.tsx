@@ -7,6 +7,7 @@ import PostCard from "@/components/PostCard";
 import PostSkeleton from "@/components/PostSkeleton";
 import BackBar from "@/components/BackBar";
 import Avatar from "@/components/Avatar";
+import AccountSwitcher from "@/components/AccountSwitcher";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import ModeratorBadge from "@/components/ModeratorBadge";
 import FollowButton from "@/components/FollowButton";
@@ -140,6 +141,15 @@ export default function ProfilePage() {
           <div className="bg-gray-50 dark:bg-neutral-900 p-4 rounded-xl text-sm text-gray-700 dark:text-gray-300 max-w-md mx-auto shadow-inner border border-gray-200 dark:border-neutral-800 whitespace-pre-wrap">
             {profileUser.bio || "Пока ничего не рассказал о себе."}
           </div>
+        )}
+
+        {profileUser.id === currentUser.id && (
+          <details className="mx-auto mt-4 max-w-xs rounded-2xl border border-gray-200 dark:border-neutral-800">
+            <summary className="cursor-pointer rounded-xl px-4 py-2 text-sm font-bold focus-visible:outline-violet-500">
+              Аккаунты
+            </summary>
+            <AccountSwitcher />
+          </details>
         )}
 
         {profileUser.id !== currentUser.id && !conversationBlocked ? (

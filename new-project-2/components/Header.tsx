@@ -3,6 +3,7 @@ import React, { useCallback, useContext, useRef, useState, useSyncExternalStore,
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AppContext, FEED_PREFS_KEY } from "@/context/AppContext";
+import AccountSwitcher from "@/components/AccountSwitcher";
 import Avatar from "@/components/Avatar";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import ModeratorBadge from "@/components/ModeratorBadge";
@@ -24,11 +25,12 @@ const serverSnapshot = () => false;
 
 export default function Header() {
   const {
-    ready, authStatus, posts, accountReports, currentUser, isModerator, theme: currentTheme, toggleTheme, resetData, signOut,
+    ready, authStatus, posts, accountReports, currentUser, isModerator, theme: currentTheme, toggleTheme, resetData, signOut, savedAccounts,
   } = useContext(AppContext);
   const hydrated = useSyncExternalStore(subscribeHydration, clientSnapshot, serverSnapshot);
   const theme = hydrated ? currentTheme : "light";
   const pathname = usePathname();
+  const onAccountForm = pathname === "/login" || pathname === "/register";
   const activeIndex = navigation.findIndex(({ href }) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`)
   );
@@ -56,6 +58,30 @@ export default function Header() {
     }
   };
 
+  const themeButton = (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      disabled={!hydrated || !ready}
+      role="switch"
+      aria-checked={theme === "dark"}
+      aria-label={theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему"}
+      className={onAccountForm ? "glass-icon auth-theme-toggle" : "glass-icon"}
+    >
+      <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {theme === "dark" ? (
+          <>
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19" />
+          </>
+        ) : (
+          <path d="M20.8 15.4A9 9 0 0 1 8.6 3.2a9 9 0 1 0 12.2 12.2Z" />
+        )}
+      </svg>
+    </button>
+  );
+
   return (
     <header className="glass-header">
       <div className="glass-header-panel">
@@ -73,10 +99,10 @@ export default function Header() {
               <path d="M7 19l1.7-5h6.6L17 19z" />
             </svg>
           </span>
-          <span className="hidden lg:inline">SecretSpace</span>
+          <span className={onAccountForm ? undefined : "hidden lg:inline"}>SecretSpace</span>
         </a>
 
-        {hydrated && ready && authStatus === "signed-in" && (
+        {!onAccountForm && hydrated && ready && authStatus === "signed-in" && (
           <nav aria-label="Основное меню" className="glass-slider" data-active={activeIndex >= 0}
             style={{ "--glass-index": Math.max(0, activeIndex) } as CSSProperties}>
             <span className="glass-slider-indicator" aria-hidden="true" />
@@ -94,28 +120,8 @@ export default function Header() {
           </nav>
         )}
 
-        <div className="glass-header-controls">
-          <button
-            type="button"
-            onClick={toggleTheme}
-            disabled={!hydrated || !ready}
-            role="switch"
-            aria-checked={theme === "dark"}
-            aria-label={theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему"}
-            className="glass-icon"
-          >
-            <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              {theme === "dark" ? (
-                <>
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19" />
-                </>
-              ) : (
-                <path d="M20.8 15.4A9 9 0 0 1 8.6 3.2a9 9 0 1 0 12.2 12.2Z" />
-              )}
-            </svg>
-          </button>
+        {!onAccountForm && <div className="glass-header-controls">
+          {themeButton}
 
           {!hydrated || !ready || authStatus === "loading" ? (
             <div className="h-8 w-14 animate-pulse rounded-full bg-violet-500/10" aria-hidden="true" />
@@ -148,7 +154,7 @@ export default function Header() {
                 {open && (
                   <div
                     role="menu"
-                    className="account-menu absolute right-0 mt-2 w-[min(20rem,calc(100vw-2rem))] bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-2xl shadow-2xl overflow-hidden"
+                    className="account-menu absolute right-0 mt-2 w-[min(20rem,calc(100vw-2rem))] bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-2xl shadow-2xl max-h-[min(34rem,calc(100dvh-5rem))] overflow-y-auto"
                   >
                     {/* Текущий аккаунт */}
                     <div className="p-4 flex items-center gap-3 border-b border-gray-100 dark:border-neutral-800">
@@ -191,6 +197,7 @@ export default function Header() {
                       </Link>
                     )}
 
+                    <AccountSwitcher inMenu />
                     <div className="border-t border-gray-100 dark:border-neutral-800">
                       <button
                         type="button"
@@ -198,7 +205,7 @@ export default function Header() {
                         onClick={() => void signOut()}
                         className="w-full px-4 py-3 text-left text-sm font-semibold hover:bg-gray-50 dark:hover:bg-neutral-800"
                       >
-                        Выйти из аккаунта
+                        {savedAccounts.length ? "Выйти из всех аккаунтов" : "Выйти из аккаунта"}
                       </button>
                       <button
                         role="menuitem"
@@ -215,8 +222,9 @@ export default function Header() {
               </div>
             </>
           )}
-        </div>
+        </div>}
       </div>
+      {onAccountForm && themeButton}
     </header>
   );
 }

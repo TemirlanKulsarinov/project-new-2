@@ -270,6 +270,7 @@ interface AppContextType {
   posts: Post[];
   users: Record<number, User>;
   currentUser: User;
+  savedAccounts: AccountProfile[];
   authStatus: "loading" | "guest" | "signed-in" | "error";
   signOut: () => Promise<void>;
   isModerator: boolean;
@@ -348,7 +349,7 @@ const normalizeReports = (value: unknown): Report[] => {
 };
 
 type AccountProfile = Omit<User, "image">;
-type AccountPayload = { user: AccountProfile | null; profiles: AccountProfile[] };
+type AccountPayload = { user: AccountProfile | null; profiles: AccountProfile[]; savedAccounts: AccountProfile[] };
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [posts, setPosts] = useState<Post[]>(INITIAL_POSTS);
@@ -363,6 +364,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [authStatus, setAuthStatus] = useState<AppContextType["authStatus"]>("loading");
+  const [savedAccounts, setSavedAccounts] = useState<AccountProfile[]>([]);
   const [revealedPostId, setRevealedPostId] = useState<number | null>(null);
   useEffect(() => {
     if (revealedPostId === null) return;
@@ -605,7 +607,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /* ---------- Аккаунты ---------- */
   const toggleTheme = useCallback(() => setTheme((t) => (t === "light" ? "dark" : "light")), []);
 
-  const applyAccount = useCallback(({ user, profiles }: AccountPayload) => {
+  const applyAccount = useCallback(({ user, profiles, savedAccounts = [] }: AccountPayload) => {
+    setSavedAccounts(savedAccounts);
     if (!user) {
       setAuthStatus("guest");
       return;
@@ -1015,7 +1018,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready, posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts,
       blockedUserIds, blockedByUserIds, messages, accountReports,
       notifications: myNotifications, unreadCount, toasts,
-      authStatus, signOut, toggleTheme, updateUser,
+      authStatus, savedAccounts, signOut, toggleTheme, updateUser,
       addPost, editPost, deletePost, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,
@@ -1026,7 +1029,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready, posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts,
       blockedUserIds, blockedByUserIds, messages, accountReports,
       myNotifications, unreadCount, toasts,
-      authStatus, signOut, toggleTheme, updateUser,
+      authStatus, savedAccounts, signOut, toggleTheme, updateUser,
       addPost, editPost, deletePost, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,

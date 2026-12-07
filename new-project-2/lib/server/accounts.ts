@@ -5,7 +5,10 @@ import { pathToFileURL } from "node:url";
 import { createClient, type Client } from "@libsql/client";
 
 export const SESSION_COOKIE = "secretspace_session";
+export const SAVED_SESSIONS_COOKIE = "secretspace_saved_sessions";
+export const MAX_SAVED_SESSIONS = 11;
 export const SESSION_SECONDS = 60 * 60 * 24 * 14;
+const SESSION_TOKEN = /^[a-f0-9]{64}$/;
 const ATTEMPT_WINDOW = 15 * 60_000;
 let connection: Promise<Client> | undefined;
 
@@ -103,7 +106,7 @@ export async function passwordMatches(password: string, stored?: string) {
 }
 
 export async function getAccountId(token: string | undefined) {
-  if (!token || !/^[a-f0-9]{64}$/.test(token)) return undefined;
+  if (!token || !SESSION_TOKEN.test(token)) return undefined;
   const db = await database();
   const result = await db.execute({
     sql: "SELECT account_id FROM sessions WHERE token_hash = ? AND expires_at > ?",
@@ -123,19 +126,44 @@ export async function startSession(accountId: number, oldToken?: string) {
   return token;
 }
 
-export async function endSession(token?: string) {
-  if (!token) return;
+export async function endSessions(tokens: string[]) {
+  if (!tokens.length) return;
   const db = await database();
-  await db.execute({ sql: "DELETE FROM sessions WHERE token_hash = ?", args: [digest(token)] });
+  await db.execute({
+    sql: `DELETE FROM sessions WHERE token_hash IN (${tokens.map(() => "?").join(", ")})`,
+    args: tokens.map(digest),
+  });
 }
 
-const profileFields = "id + 1000000000 AS id, username, first_name AS firstName, last_name AS lastName, bio, role";
+const profileIdOffset = 1_000_000_000;
+const profileFields = `accounts.id + ${profileIdOffset} AS id, username, first_name AS firstName, last_name AS lastName, bio, role`;
 
-export async function accountPayload(id: number) {
+export async function savedSessions(cookie: string | undefined, activeId?: number) {
+  const tokens = [...new Set(cookie?.split(".").filter((token) => SESSION_TOKEN.test(token)))].slice(0, MAX_SAVED_SESSIONS);
+  if (!tokens.length) return [];
+  const db = await database();
+  const result = await db.execute({
+    sql: `SELECT token_hash, ${profileFields} FROM sessions JOIN accounts ON accounts.id = sessions.account_id
+      WHERE expires_at > ? AND token_hash IN (${tokens.map(() => "?").join(", ")})`,
+    args: [Date.now(), ...tokens.map(digest)],
+  });
+  const rows = new Map(result.rows.map(({ token_hash, ...profile }) => [token_hash, profile]));
+  const seen = new Set([activeId]);
+  return tokens.flatMap((token) => {
+    const profile = rows.get(digest(token));
+    if (!profile) return [];
+    const id = Number(profile.id) - profileIdOffset;
+    if (seen.has(id)) return [];
+    seen.add(id);
+    return [{ id, token, profile }];
+  });
+}
+
+export async function accountPayload(id: number, saved: Awaited<ReturnType<typeof savedSessions>>) {
   const db = await database();
   const [account, profiles] = await db.batch([
     { sql: `SELECT ${profileFields} FROM accounts WHERE id = ?`, args: [id] },
     `SELECT ${profileFields} FROM accounts ORDER BY id`,
   ], "read");
-  return { user: account.rows[0] ?? null, profiles: profiles.rows };
+  return { user: account.rows[0] ?? null, profiles: profiles.rows, savedAccounts: saved.map(({ profile }) => profile) };
 }

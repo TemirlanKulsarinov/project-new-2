@@ -331,6 +331,26 @@ body {
 
 .glass-header-controls { display: flex; align-items: center; gap: .125rem; flex-shrink: 0; }
 .glass-icon { width: 2.25rem; }
+.auth-theme-toggle {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  width: 2.75rem;
+  height: 2.75rem;
+  color: #302947;
+  border: 1px solid #fff;
+  background: #f6f0ffed;
+  box-shadow: 0 .4rem 1rem #21153635;
+  backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+.auth-theme-toggle:hover { background: #fff; }
+.dark .auth-theme-toggle {
+  color: #f5edff;
+  border-color: #c8b2ec55;
+  background: #2d233eea;
+}
+.dark .auth-theme-toggle:hover { background: #48385e; }
 .glass-account { gap: .375rem; padding-inline: .25rem; }
 .glass-sign-in { padding-inline: .65rem; font-weight: 700; font-size: .8rem; }
 
