@@ -131,13 +131,18 @@ body {
   user-select: none;
 }
 
+.ribbon-lettering {
+  contain: paint;
+  transform: translateZ(0);
+}
+
 .winter-lights-idle {
   opacity: .44;
   animation: garland-twinkle 5.4s ease-in-out infinite;
 }
 
-.winter-lights-idle:nth-child(4) { animation-delay: -1.8s; }
-.winter-lights-idle:nth-child(5) { animation-delay: -3.6s; }
+.winter-lights-idle:nth-of-type(4) { animation-delay: -1.8s; }
+.winter-lights-idle:nth-of-type(5) { animation-delay: -3.6s; }
 
 .winter-lights-celebrate {
   opacity: 0;
