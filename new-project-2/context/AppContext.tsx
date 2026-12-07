@@ -3,6 +3,7 @@ import React, {
   createContext,
   useState,
   useEffect,
+  useLayoutEffect,
   useCallback,
   useMemo,
   useRef,
@@ -374,12 +375,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const postsRef = useRef(posts);
   const usersRef = useRef(users);
   const bookmarksRef = useRef(bookmarks);
-  postsRef.current = posts;
-  usersRef.current = users;
-  bookmarksRef.current = bookmarks;
+  useLayoutEffect(() => {
+    postsRef.current = posts;
+    usersRef.current = users;
+    bookmarksRef.current = bookmarks;
+  }, [posts, users, bookmarks]);
 
   /* ---------- Загрузка сохранённых данных ---------- */
-  useEffect(() => {
+  const restoreLocalData = useCallback(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(OLD_STORAGE_KEY);
       if (raw) {
@@ -516,15 +519,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
           );
         }
       }
-
-      const savedTheme = localStorage.getItem(THEME_KEY);
-      if (savedTheme === "dark" || savedTheme === "light") setTheme(savedTheme);
-      else if (window.matchMedia("(prefers-color-scheme: dark)").matches) setTheme("dark");
     } catch {
       // повреждённые данные игнорируем, остаются значения по умолчанию
     }
+    // Берём тему, уже применённую до первого кадра в layout.
+    setTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
     setReady(true);
   }, []);
+
+  useEffect(() => {
+    const restore = window.setTimeout(restoreLocalData, 0);
+    return () => window.clearTimeout(restore);
+  }, [restoreLocalData]);
 
   /* ---------- Сохранение: любое изменение сразу уходит в localStorage ---------- */
   useEffect(() => {
@@ -550,8 +556,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [posts, users, notifications, bookmarks, following, blockedUsers, messages, accountReports, ready]);
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
     if (!ready) return;
+    document.documentElement.classList.toggle("dark", theme === "dark");
     try {
       localStorage.setItem(THEME_KEY, theme);
     } catch {}
@@ -615,6 +621,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!ready) return;
     const controller = new AbortController();
     fetch("/api/account", { signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
@@ -626,12 +633,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!controller.signal.aborted) setAuthStatus("error");
       });
     return () => controller.abort();
-  }, [applyAccount]);
+  }, [applyAccount, ready]);
 
   const signOut = useCallback(async () => {
     try {
       const response = await fetch("/api/account", { method: "DELETE" });
       if (!response.ok) throw new Error("Sign-out failed");
+      // Сбрасываем состояние провайдера после завершения сессии.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign("/login");
     } catch {
       pushToast("Не удалось выйти. Попробуйте ещё раз.");
@@ -996,6 +1005,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       pushToast("Не удалось сбросить данные и медиафайлы");
       return;
     }
+    // Перезагрузка заново загружает демо-данные из исходного состояния.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign("/");
   }, [pushToast]);
 

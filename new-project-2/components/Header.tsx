@@ -38,14 +38,15 @@ export default function Header() {
   // Клик по логотипу полностью перезагружает страницу: лента обновляется, фильтры сбрасываются
   const onLogoClick = (e: React.MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-    e.preventDefault();
     try {
       const rotation = Number(sessionStorage.getItem(FEED_ROTATION_KEY)) || 0;
       sessionStorage.setItem(FEED_ROTATION_KEY, String(rotation + 1));
       localStorage.removeItem(FEED_PREFS_KEY);
     } catch {}
-    if (pathname === "/") window.location.reload();
-    else window.location.assign("/");
+    if (pathname === "/") {
+      e.preventDefault();
+      window.location.reload();
+    }
   };
 
   return (
