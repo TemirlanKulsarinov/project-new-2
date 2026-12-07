@@ -73,7 +73,7 @@ const RibbonBackground = memo(function RibbonBackground({ revealedPostId }: { re
         const path = textPaths.current[index];
         const period = periods[index];
         if (!path || !period) return;
-        const phase = ((current * speed) % period + period) % period;
+        const phase = ((current * speed * 0.55) % period + period) % period;
         const offset = (phase - period).toFixed(2);
         if (path.getAttribute("startOffset") !== offset) path.setAttribute("startOffset", offset);
       });

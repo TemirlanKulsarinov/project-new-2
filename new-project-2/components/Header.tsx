@@ -25,7 +25,7 @@ const serverSnapshot = () => false;
 
 export default function Header() {
   const {
-    ready, authStatus, posts, accountReports, currentUser, isModerator, theme: currentTheme, toggleTheme, resetData, signOut, savedAccounts,
+    ready, authStatus, posts, accountReports, currentUser, isModerator, theme: currentTheme, toggleTheme, resetData, signOut,
   } = useContext(AppContext);
   const hydrated = useSyncExternalStore(subscribeHydration, clientSnapshot, serverSnapshot);
   const theme = hydrated ? currentTheme : "light";
@@ -205,7 +205,7 @@ export default function Header() {
                         onClick={() => void signOut()}
                         className="w-full px-4 py-3 text-left text-sm font-semibold hover:bg-gray-50 dark:hover:bg-neutral-800"
                       >
-                        {savedAccounts.length ? "Выйти из всех аккаунтов" : "Выйти из аккаунта"}
+                        Выйти из аккаунта
                       </button>
                       <button
                         role="menuitem"

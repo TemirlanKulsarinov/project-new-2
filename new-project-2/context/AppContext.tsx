@@ -638,14 +638,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [applyAccount, ready]);
 
+  const signingOut = useRef(false);
   const signOut = useCallback(async () => {
+    if (signingOut.current) return;
+    signingOut.current = true;
     try {
       const response = await fetch("/api/account", { method: "DELETE" });
       if (!response.ok) throw new Error("Sign-out failed");
-      // Сбрасываем состояние провайдера после завершения сессии.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign("/login");
+      const { user }: AccountPayload = await response.json();
+      window.location.assign(new URL(user ? "/" : "/login", window.location.origin).href);
     } catch {
+      signingOut.current = false;
       pushToast("Не удалось выйти. Попробуйте ещё раз.");
     }
   }, [pushToast]);

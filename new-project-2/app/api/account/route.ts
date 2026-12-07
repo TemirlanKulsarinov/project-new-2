@@ -159,8 +159,9 @@ export async function PATCH(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   if (!originAllowed(request)) return reply({ error: "Запрос отклонён." }, 403);
-  const token = request.cookies.get(SESSION_COOKIE)?.value;
-  const saved = await savedSessions(request.cookies.get(SAVED_SESSIONS_COOKIE)?.value);
-  await endSessions([...(token ? [token] : []), ...saved.map((entry) => entry.token)]);
-  return sessionReply(request, reply(guest), "", []);
+  const { token, saved } = await browserSession(request);
+  const [next, ...remaining] = saved;
+  const response = reply(next ? await accountPayload(next.id, remaining) : guest);
+  await endSessions(token ? [token] : []);
+  return sessionReply(request, response, next?.token ?? "", remaining);
 }

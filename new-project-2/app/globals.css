@@ -84,12 +84,6 @@ body {
   }
 }
 
-.explore-heading {
-  color: #fff;
-  background: radial-gradient(ellipse at 92% -65%, #cb83ea 0%, transparent 67%),
-    linear-gradient(112deg, #27124c, #47206f 55%, #713b9c);
-}
-
 .quick-actions {
   position: fixed;
   z-index: 45;
@@ -328,6 +322,24 @@ body {
   outline: 2px solid #9c5dec;
   outline-offset: 1px;
 }
+
+.feed-filter-panel {
+  min-height: 0;
+  margin-inline: 0;
+  padding: .2rem;
+}
+
+.feed-filter-panel .glass-slider {
+  max-width: 100%;
+}
+
+.feed-filter-panel .glass-nav-link {
+  min-width: 0;
+  padding-inline: clamp(.15rem, 1vw, .65rem);
+}
+
+.feed-filter-panel [aria-pressed="true"] { color: #5726a4; }
+.dark .feed-filter-panel [aria-pressed="true"] { color: #f2dfff; }
 
 .glass-header-controls { display: flex; align-items: center; gap: .125rem; flex-shrink: 0; }
 .glass-icon { width: 2.25rem; }
