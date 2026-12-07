@@ -109,23 +109,6 @@ export default function Header() {
             </Link>
           ) : (
             <>
-              <Link href="/new" aria-label="Создать пост" title="Создать пост" className={iconBtn}>
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
-              </Link>
-              <Link
-                href="/explore"
-                aria-label="Обзор"
-                title="Обзор"
-                className={`${iconBtn} ${pathname === "/explore" ? "text-purple-600 dark:text-purple-400" : ""}`}
-              >
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-4-4" />
-                  <path d="M11 8v6M8 11h6" />
-                </svg>
-              </Link>
               <Link
                 href="/following"
                 aria-label="Подписки"
@@ -190,8 +173,6 @@ export default function Header() {
 
                     {[
                       { href: `/u/${currentUser.username}`, label: "Мой профиль" },
-                      { href: "/explore", label: "Обзор и поиск" },
-                      { href: "/messages", label: "Сообщения" },
                       { href: "/following", label: "Подписки" },
                       { href: "/saved", label: "Сохранённое" },
                       { href: "/settings", label: "Настройки профиля" },

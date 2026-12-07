@@ -14,7 +14,8 @@ const REPEATS = 9;
 const RIBBON_WIDTH = 84;
 const HALO_WIDTH = 116; // светлая обводка: чётко отделяет верхнюю ленту от нижней
 // Чем меньше число, тем плавнее и «тягучее» движение (от 0.03 до 0.2)
-const SMOOTHING = 0.06;
+const SMOOTHING = 0.045;
+const SCROLL_SPEED = 0.36;
 
 // Порядок в массиве = порядок наложения: каждая следующая лента лежит поверх предыдущих.
 // Надпись принадлежит своей ленте, поэтому нижние ленты перекрываются верхними вместе с текстом.
@@ -61,7 +62,7 @@ function Background() {
         const period = periods.current[i];
         const tp = pathRefs.current[i];
         if (!tp || !period) return;
-        const shift = (((current * r.speed) % period) + period) % period;
+        const shift = (((current * r.speed * SCROLL_SPEED) % period) + period) % period;
         tp.setAttribute("startOffset", String(shift - period));
       });
     };
@@ -123,6 +124,15 @@ function Background() {
             className={toneClass[r.tone]}
             stroke={r.tone === "gradient" ? "url(#ribbon-gradient)" : undefined}
           />
+          {(i === 1 || i === 4 || i === 5) && (
+            <g className="winter-lights" transform="translate(0 -34)">
+              <path d={r.d} stroke="#232c29" strokeWidth="2.25" />
+              {["#fbbf64", "#f08794", "#91dfb6"].map((color, index) => (
+                <path key={color} d={r.d} stroke={color} strokeWidth="8"
+                  strokeLinecap="round" strokeDasharray="0.1 95.9" strokeDashoffset={index * 32} />
+              ))}
+            </g>
+          )}
           <text
             ref={(el) => {
               textRefs.current[i] = el;
