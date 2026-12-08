@@ -1,4 +1,5 @@
 "use client";
+import type { FileAttachment } from "@/lib/mediaStore";
 import React, {
   createContext,
   useState,
@@ -71,12 +72,27 @@ export interface AppNotification {
   read: boolean;
 }
 
+export const CHAT_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🔥"] as const;
+
 export interface ChatMessage {
   id: number;
   fromUserId: number;
   toUserId: number;
   text: string;
   createdAt: number;
+  attachments?: FileAttachment[];
+  replyToId?: number;
+  editedAt?: number;
+  reactions?: Record<number, string>;
+}
+
+export function messagePreview(message: ChatMessage) {
+  return message.text || message.attachments?.map(({ name }) => name).join(", ") || "Вложение";
+}
+
+export function isInConversation(message: ChatMessage, a: number, b: number) {
+  return (message.fromUserId === a && message.toUserId === b) ||
+    (message.fromUserId === b && message.toUserId === a);
 }
 
 export interface AccountReport {
@@ -301,7 +317,10 @@ interface AppContextType {
   unblockUser: (userId: number) => void;
   reportUser: (userId: number, reason: string) => void;
   dismissAccountReports: (userId: number) => void;
-  sendMessage: (userId: number, text: string) => boolean;
+  sendMessage: (userId: number, text: string, replyToId?: number, attachments?: FileAttachment[]) => boolean;
+  editMessage: (id: number, text: string) => boolean;
+  deleteMessage: (id: number) => void;
+  reactToMessage: (id: number, reaction: typeof CHAT_REACTIONS[number]) => void;
   addComment: (postId: number, text: string) => void;
   deleteComment: (postId: number, commentId: number) => void;
   reportPost: (postId: number, reason: string) => void;
@@ -505,8 +524,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 typeof message.text === "string" &&
                 typeof message.createdAt === "number"
               )
-              .map((message) => ({ ...message, text: message.text.trim().slice(0, 1000) }))
-              .filter((message) => message.text.length > 0)
+              .map((message) => ({
+                ...message,
+                text: message.text.trim().slice(0, 1000),
+                attachments: Array.isArray(message.attachments) ? message.attachments.filter((file) =>
+                  file && typeof file.id === "string" && typeof file.name === "string" &&
+                  typeof file.mimeType === "string" && typeof file.size === "number"
+                ) : undefined,
+              }))
+              .filter((message) => message.text.length > 0 || message.attachments?.length)
           );
         }
         if (Array.isArray(saved.accountReports)) {
@@ -904,21 +930,58 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const sendMessage = useCallback(
-    (userId: number, text: string) => {
+    (userId: number, text: string, replyToId?: number, attachments?: FileAttachment[]) => {
       const clean = text.trim().slice(0, 1000);
-      if (userId === currentUserId || !users[userId] || !clean) return false;
+      if (userId === currentUserId || !users[userId] || (!clean && !attachments?.length)) return false;
       if (blockedUserIds.includes(userId) || blockedByUserIds.includes(userId)) {
         pushToast("Нельзя отправить сообщение: один из пользователей заблокирован");
         return false;
       }
       setMessages((prev) => [
         ...prev,
-        { id: nextId(), fromUserId: currentUserId, toUserId: userId, text: clean, createdAt: Date.now() },
+        {
+          id: nextId(), fromUserId: currentUserId, toUserId: userId, text: clean, createdAt: Date.now(), attachments,
+          replyToId: prev.some((message) => message.id === replyToId && isInConversation(message, currentUserId, userId))
+            ? replyToId : undefined,
+        },
       ]);
       return true;
     },
     [blockedByUserIds, blockedUserIds, currentUserId, pushToast, users]
   );
+
+  const editMessage = useCallback((id: number, value: string) => {
+    const text = value.trim().slice(0, 1000);
+    const target = messages.find((message) => message.id === id && message.fromUserId === currentUserId);
+    if ((!text && !target?.attachments?.length) || !target || blockedUserIds.includes(target.toUserId) || blockedByUserIds.includes(target.toUserId)) {
+      return false;
+    }
+    const editedAt = Date.now();
+    setMessages((prev) => prev.map((message) => message.id === id && message.fromUserId === currentUserId
+      ? { ...message, text, editedAt } : message));
+    return true;
+  }, [blockedByUserIds, blockedUserIds, currentUserId, messages]);
+
+  const deleteMessage = useCallback((id: number) => {
+    const target = messages.find((message) => message.id === id && message.fromUserId === currentUserId);
+    if (!target) return;
+    setMessages((prev) => prev.filter((message) => message.id !== id || message.fromUserId !== currentUserId));
+    void deleteMediaFiles(target.attachments ?? []).catch(() => pushToast("Не удалось очистить вложения сообщения"));
+  }, [currentUserId, messages, pushToast]);
+
+  const reactToMessage = useCallback((id: number, reaction: typeof CHAT_REACTIONS[number]) => {
+    if (!CHAT_REACTIONS.includes(reaction)) return;
+    setMessages((prev) => prev.map((message) => {
+      if (message.id !== id) return message;
+      if (message.fromUserId !== currentUserId && message.toUserId !== currentUserId) return message;
+      const peer = message.fromUserId === currentUserId ? message.toUserId : message.fromUserId;
+      if (blockedUserIds.includes(peer) || blockedByUserIds.includes(peer)) return message;
+      const reactions = { ...message.reactions };
+      if (reactions[currentUserId] === reaction) delete reactions[currentUserId];
+      else reactions[currentUserId] = reaction;
+      return { ...message, reactions };
+    }));
+  }, [blockedByUserIds, blockedUserIds, currentUserId]);
 
   /* ---------- Комментарии ---------- */
   const addComment = useCallback(
@@ -1041,7 +1104,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       notifications: myNotifications, unreadCount, toasts,
       authStatus, savedAccounts, signOut, toggleTheme, updateUser,
       addPost, editPost, deletePost, rejectPostDeletion, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
-      blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
+      blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage, editMessage, deleteMessage, reactToMessage,
       addComment, deleteComment,
       reportPost, reportComment, dismissReports, dismissCommentReports,
       markNotificationsRead, pushToast, resetData,
@@ -1052,7 +1115,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       myNotifications, unreadCount, toasts,
       authStatus, savedAccounts, signOut, toggleTheme, updateUser,
       addPost, editPost, deletePost, rejectPostDeletion, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
-      blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
+      blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage, editMessage, deleteMessage, reactToMessage,
       addComment, deleteComment,
       reportPost, reportComment, dismissReports, dismissCommentReports,
       markNotificationsRead, pushToast, resetData,

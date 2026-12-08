@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useContext, useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
 import { AppContext } from "@/context/AppContext";
 
 const RIBBONS = [
@@ -53,7 +54,7 @@ const ribbonsLight = ribbonImage(false);
 const ribbonsDark = ribbonImage(true);
 const garlands = BULBS.map(garlandImage);
 
-const RibbonBackground = memo(function RibbonBackground({ revealedPostId }: { revealedPostId: number | null }) {
+const RibbonBackground = memo(function RibbonBackground({ revealedPostId, autoplay }: { revealedPostId: number | null; autoplay: boolean }) {
   const artwork = useRef<HTMLDivElement>(null);
   const textPaths = useRef<(SVGTextPathElement | null)[]>([]);
   const textSamples = useRef<(SVGTextElement | null)[]>([]);
@@ -66,6 +67,8 @@ const RibbonBackground = memo(function RibbonBackground({ revealedPostId }: { re
     const scrollPosition = () => motion.matches ? 0 : Math.max(0, window.scrollY);
     let current = scrollPosition();
     let periods: number[] = [];
+    let travel = 0;
+    let previousTime: number | undefined;
 
     const render = () => {
       if (layer) layer.style.transform = `translate3d(0, ${(Math.sin(current / 520) * 12).toFixed(2)}px, 0)`;
@@ -73,7 +76,7 @@ const RibbonBackground = memo(function RibbonBackground({ revealedPostId }: { re
         const path = textPaths.current[index];
         const period = periods[index];
         if (!path || !period) return;
-        const phase = ((current * speed * 0.55) % period + period) % period;
+        const phase = (((current * 0.55 + travel) * speed) % period + period) % period;
         const offset = (phase - period).toFixed(2);
         if (path.getAttribute("startOffset") !== offset) path.setAttribute("startOffset", offset);
       });
@@ -85,19 +88,24 @@ const RibbonBackground = memo(function RibbonBackground({ revealedPostId }: { re
       render();
     };
 
-    const update = () => {
+    const update = (time: number) => {
       frame = 0;
       const target = scrollPosition();
       const distance = target - current;
       current = motion.matches || Math.abs(distance) < 0.5 ? target : current + distance * 0.15;
+      const running = autoplay && !motion.matches;
+      if (running && previousTime !== undefined) travel += Math.min(time - previousTime, 40) * 0.065;
+      previousTime = running ? time : undefined;
+      if (motion.matches) travel = 0;
       render();
-      if (current !== target) frame = requestAnimationFrame(update);
+      if (running || current !== target) frame = requestAnimationFrame(update);
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
 
     measure();
+    if (autoplay && !motion.matches) onScroll();
     void document.fonts?.ready.then(measure);
     window.addEventListener("scroll", onScroll, { passive: true });
     motion.addEventListener("change", onScroll);
@@ -107,7 +115,7 @@ const RibbonBackground = memo(function RibbonBackground({ revealedPostId }: { re
       motion.removeEventListener("change", onScroll);
       cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [autoplay]);
 
   return (
     <div className="ribbon-background" aria-hidden="true">
@@ -154,5 +162,6 @@ const RibbonBackground = memo(function RibbonBackground({ revealedPostId }: { re
 
 export default function Background() {
   const { revealedPostId } = useContext(AppContext);
-  return <RibbonBackground revealedPostId={revealedPostId} />;
+  const pathname = usePathname();
+  return <RibbonBackground revealedPostId={revealedPostId} autoplay={pathname === "/login" || pathname === "/register"} />;
 }

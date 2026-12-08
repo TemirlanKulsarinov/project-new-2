@@ -1,11 +1,14 @@
 export type MediaKind = "image" | "video" | "audio";
 
-export interface PostMedia {
+export interface FileAttachment {
   id: string;
   name: string;
   mimeType: string;
-  kind: MediaKind;
   size: number;
+}
+
+export interface PostMedia extends FileAttachment {
+  kind: MediaKind;
 }
 
 const DATABASE_NAME = "secretspace-media";
@@ -77,22 +80,25 @@ function mediaKind(file: File): MediaKind | null {
   return null;
 }
 
-function createAttachment(file: File): PostMedia {
-  const kind = mediaKind(file);
-  if (!kind) throw new Error(`Формат файла «${file.name}» не поддерживается.`);
-  return {
-    id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    name: file.name,
-    mimeType: file.type,
-    kind,
-    size: file.size,
-  };
+function fileAttachment(file: File): FileAttachment {
+  return { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, name: file.name, mimeType: file.type, size: file.size };
 }
 
-export async function saveMediaFiles(files: File[]): Promise<PostMedia[]> {
-  if (files.length === 0) return [];
-  const attachments = files.map(createAttachment);
+export function saveMediaFiles(files: File[]): Promise<PostMedia[]> {
+  const attachments = files.map((file) => {
+    const kind = mediaKind(file);
+    if (!kind) throw new Error(`Формат файла «${file.name}» не поддерживается.`);
+    return { ...fileAttachment(file), kind };
+  });
+  return saveAttachments(files, attachments);
+}
 
+export function saveChatFiles(files: File[]): Promise<FileAttachment[]> {
+  return saveAttachments(files, files.map(fileAttachment));
+}
+
+async function saveAttachments<T extends FileAttachment>(files: File[], attachments: T[]): Promise<T[]> {
+  if (files.length === 0) return [];
   return runTransaction(
     "readwrite",
     { error: "Не удалось сохранить медиафайлы.", abort: "Сохранение медиафайлов отменено." },
@@ -119,7 +125,7 @@ export async function loadMediaFile(id: string): Promise<Blob | null> {
   );
 }
 
-export async function deleteMediaFiles(attachments: PostMedia[]): Promise<void> {
+export async function deleteMediaFiles(attachments: FileAttachment[]): Promise<void> {
   if (attachments.length === 0 || !isIndexedDbAvailable()) return;
 
   return runTransaction(

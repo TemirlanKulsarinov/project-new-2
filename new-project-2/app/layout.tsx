@@ -46,7 +46,9 @@ export default function RootLayout({
       <body>
         <AppProvider>
           {/* Фон лежит в layout, поэтому не перезапускается при переходах между страницами */}
-          <Background />
+          <Suspense>
+            <Background />
+          </Suspense>
           <Suspense fallback={<div className="h-16" aria-hidden />}>
             <Header />
           </Suspense>

@@ -2,7 +2,9 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { AppContext } from "@/context/AppContext";
+import { AppContext, CHAT_REACTIONS, isInConversation, messagePreview, type ChatMessage } from "@/context/AppContext";
+import ChatAttachment from "@/components/ChatAttachment";
+import { deleteMediaFiles, saveChatFiles } from "@/lib/mediaStore";
 import Avatar from "@/components/Avatar";
 import BackBar from "@/components/BackBar";
 import TimeAgo from "@/components/TimeAgo";
@@ -10,20 +12,30 @@ import { cardClass, inputClass } from "@/lib/ui";
 
 export default function ConversationPage() {
   const { username: routeUsername } = useParams<{ username: string }>();
-  const username = decodeURIComponent(routeUsername ?? "").toLowerCase();
-  const { ready, currentUser, users, messages, blockedUserIds, blockedByUserIds, sendMessage } = useContext(AppContext);
+  const username = routeUsername?.toLowerCase() ?? "";
+  return <Conversation key={username} username={username} />;
+}
+
+function Conversation({ username }: { username: string }) {
+  const { ready, currentUser, users, messages, blockedUserIds, blockedByUserIds, sendMessage, editMessage, deleteMessage, reactToMessage } = useContext(AppContext);
   const [text, setText] = useState("");
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileError, setFileError] = useState("");
+  const sending = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [query, setQuery] = useState("");
+  const [replyTo, setReplyTo] = useState<ChatMessage>();
+  const [editing, setEditing] = useState<ChatMessage>();
+  const [editedText, setEditedText] = useState("");
+  const [actionId, setActionId] = useState<number>();
+  const historyRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const recipient = Object.values(users).find((user) => user.username.toLowerCase() === username);
   const conversation = useMemo(
     () =>
       recipient
         ? messages
-            .filter(
-              (message) =>
-                (message.fromUserId === currentUser.id && message.toUserId === recipient.id) ||
-                (message.fromUserId === recipient.id && message.toUserId === currentUser.id)
-            )
+            .filter((message) => isInConversation(message, currentUser.id, recipient.id))
             .sort((a, b) => a.createdAt - b.createdAt)
         : [],
     [currentUser.id, messages, recipient]
@@ -33,8 +45,9 @@ export default function ConversationPage() {
   const blocked = blockedByMe || blockedMe;
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [conversation.length]);
+    const history = historyRef.current;
+    if (history && !query) history.scrollTop = history.scrollHeight;
+  }, [conversation.length, query]);
 
   if (!ready) {
     return <div className={`${cardClass} p-10 text-center text-gray-500 dark:text-neutral-400`}>Загружаем переписку…</div>;
@@ -49,10 +62,36 @@ export default function ConversationPage() {
     );
   }
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (sendMessage(recipient.id, text)) setText("");
+    if (sending.current) return;
+    if (editing) {
+      if (editMessage(editing.id, editedText)) setEditing(undefined);
+      return;
+    }
+    sending.current = true;
+    setPending(true);
+    setFileError("");
+    try {
+      const attachments = await saveChatFiles(files);
+      if (sendMessage(recipient.id, text, replyTo?.id, attachments)) {
+        setText("");
+        setReplyTo(undefined);
+        setFiles([]);
+      } else {
+        await deleteMediaFiles(attachments);
+      }
+    } catch {
+      setFileError("Не удалось сохранить вложения. Попробуйте ещё раз.");
+    } finally {
+      sending.current = false;
+      setPending(false);
+    }
   };
+
+  const needle = query.trim().toLowerCase();
+  const visible = needle ? conversation.filter((message) => [message.text, ...(message.attachments ?? []).map(({ name }) => name)].some((value) => value.toLowerCase().includes(needle))) : conversation;
+  const messagesById = new Map(conversation.map((message) => [message.id, message]));
 
   return (
     <div className={cardClass}>
@@ -70,14 +109,23 @@ export default function ConversationPage() {
         </Link>
       </div>
 
-      <div className="flex max-h-[60vh] min-h-[35vh] flex-col gap-3 overflow-y-auto p-5">
+      <div className="px-4 pt-3">
+        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+          aria-label="Поиск в переписке" placeholder="Поиск в переписке" className={`${inputClass} text-sm`} />
+      </div>
+      <div ref={historyRef} className="flex max-h-[60vh] min-h-[35vh] flex-col gap-3 overflow-y-auto p-5">
         {conversation.length === 0 && (
           <p className="m-auto text-center text-sm text-gray-500 dark:text-neutral-400">
             Начните переписку с @
             {recipient.username}.
           </p>
         )}
-        {conversation.map((message) => {
+        {needle && !visible.length && conversation.length > 0 && (
+          <p role="status" className="m-auto text-sm text-gray-500">Сообщения не найдены.</p>
+        )}
+        {visible.map((message) => {
+          const quote = message.replyToId === undefined ? undefined : messagesById.get(message.replyToId);
+          const reactions = Object.values(message.reactions ?? {});
           const own = message.fromUserId === currentUser.id;
           return (
             <div key={message.id} className={`flex ${own ? "justify-end" : "justify-start"}`}>
@@ -86,13 +134,55 @@ export default function ConversationPage() {
                   ? "rounded-br-md bg-purple-600 text-white"
                   : "rounded-bl-md bg-gray-100 text-gray-900 dark:bg-neutral-800 dark:text-gray-100"
               }`}>
-                <p className="whitespace-pre-wrap break-words text-sm">{message.text}</p>
-                <TimeAgo ts={message.createdAt} className={`mt-1 block text-right text-[11px] ${own ? "text-purple-100" : "text-gray-400 dark:text-neutral-500"}`} />
+                {message.replyToId !== undefined && (
+                  <blockquote className="mb-2 truncate border-l-2 border-current pl-2 text-xs opacity-80">
+                    {quote ? messagePreview(quote) : "Сообщение удалено"}
+                  </blockquote>
+                )}
+                {message.text && <p className="whitespace-pre-wrap break-words text-sm">{message.text}</p>}
+                {!!message.attachments?.length && <div className="mt-1 grid gap-2">
+                  {message.attachments.map((file) => <ChatAttachment key={file.id} file={file} />)}
+                </div>}
+                <div className="mt-1 flex flex-wrap items-center justify-end gap-2 text-[11px]">
+                  {CHAT_REACTIONS.filter((reaction) => reactions.includes(reaction)).map((reaction) => (
+                    <span key={reaction}>{reaction} {reactions.filter((value) => value === reaction).length}</span>
+                  ))}
+                  {message.editedAt && <span>Изменено</span>}
+                  <TimeAgo ts={message.createdAt} />
+                  {(!blocked || own) && <button type="button" className="rounded px-1 text-base leading-none"
+                    aria-label="Действия с сообщением" aria-expanded={actionId === message.id}
+                    onClick={() => setActionId(actionId === message.id ? undefined : message.id)}>⋯</button>}
+                </div>
+                {actionId === message.id && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-current/25 pt-2 text-xs">
+                    {!blocked && <>
+                      <button type="button" onClick={() => {
+                        setEditing(undefined); setReplyTo(message); setActionId(undefined); composerRef.current?.focus();
+                      }}>Ответить</button>
+                      {CHAT_REACTIONS.map((reaction) => (
+                        <button key={reaction} type="button" aria-label={`Реакция ${reaction}`}
+                          aria-pressed={message.reactions?.[currentUser.id] === reaction}
+                          onClick={() => reactToMessage(message.id, reaction)}>{reaction}</button>
+                      ))}
+                    </>}
+                    {own && <>
+                      {!blocked && <button type="button" onClick={() => {
+                        setEditing(message); setEditedText(message.text); setActionId(undefined); composerRef.current?.focus();
+                      }}>Редактировать</button>}
+                      <button type="button" onClick={() => {
+                        if (!window.confirm("Удалить сообщение?")) return;
+                        deleteMessage(message.id);
+                        if (editing?.id === message.id) setEditing(undefined);
+                        if (replyTo?.id === message.id) setReplyTo(undefined);
+                        setActionId(undefined);
+                      }}>Удалить</button>
+                    </>}
+                  </div>
+                )}
               </div>
             </div>
           );
         })}
-        <div ref={bottomRef} />
       </div>
 
       {blocked ? (
@@ -102,27 +192,68 @@ export default function ConversationPage() {
             : "Этот пользователь ограничил переписку с вами."}
         </div>
       ) : (
-        <form onSubmit={submit} className="flex items-end gap-3 border-t border-gray-200 p-4 dark:border-neutral-800">
+        <form onSubmit={submit} className="flex flex-wrap items-end gap-3 border-t border-gray-200 p-4 dark:border-neutral-800">
+          {(editing || replyTo) && (
+            <div className="flex w-full items-center justify-between gap-3 text-sm">
+              <span className="truncate">{editing ? "Редактирование сообщения" : replyTo && `Ответ: ${messagePreview(replyTo)}`}</span>
+              <button type="button" className="font-semibold underline" onClick={() => {
+                if (editing) setEditing(undefined);
+                else setReplyTo(undefined);
+              }}>Отмена</button>
+            </div>
+          )}
+          {fileError && <p role="alert" className="w-full text-sm text-red-600 dark:text-red-400">{fileError}</p>}
+          {!editing && files.length > 0 && (
+            <ul className="flex w-full flex-wrap gap-2 text-xs">
+              {files.map((file, index) => (
+                <li key={index} className="flex min-w-0 items-center gap-2 rounded-full border px-3 py-1">
+                  <span className="truncate">{file.name}</span>
+                  <button type="button" disabled={pending} aria-label={`Убрать ${file.name}`}
+                    onClick={() => setFiles((previous) => previous.filter((_, at) => at !== index))}>×</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!editing && (
+            <label className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border text-xl focus-within:outline-2 focus-within:outline-violet-500">
+              <span aria-hidden="true">＋</span>
+              <input type="file" multiple disabled={pending} aria-label="Прикрепить фото или файлы" className="sr-only"
+                onChange={(event) => {
+                  const selected = Array.from(event.target.files ?? []);
+                  event.target.value = "";
+                  if (!selected.length) return;
+                  if (files.length + selected.length > 5 || selected.some((file) => file.size > 10 * 1024 * 1024)) {
+                    setFileError("Можно прикрепить до 5 файлов по 10 МБ каждый.");
+                    return;
+                  }
+                  setFileError("");
+                  setFiles((previous) => [...previous, ...selected]);
+                }} />
+            </label>
+          )}
           <textarea
-            value={text}
-            onChange={(event) => setText(event.target.value)}
+            ref={composerRef}
+            aria-label={editing ? "Редактировать сообщение" : "Напишите сообщение"}
+            value={editing ? editedText : text}
+            onChange={(event) => editing ? setEditedText(event.target.value) : setText(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 event.currentTarget.form?.requestSubmit();
               }
             }}
             placeholder="Напишите сообщение…"
+            disabled={pending}
             maxLength={1000}
             rows={2}
-            className={`${inputClass} min-h-12 resize-none text-sm`}
+            className={`${inputClass} min-h-12 min-w-0 flex-1 resize-none text-sm`}
           />
           <button
             type="submit"
-            disabled={!text.trim()}
+            disabled={pending || !(editing ? editedText.trim() || editing.attachments?.length : text.trim() || files.length)}
             className="shrink-0 rounded-full bg-black px-5 py-2.5 text-sm font-bold text-white transition disabled:opacity-40 dark:bg-white dark:text-black"
           >
-            Отправить
+            {pending ? "Отправляем…" : editing ? "Сохранить" : "Отправить"}
           </button>
         </form>
       )}

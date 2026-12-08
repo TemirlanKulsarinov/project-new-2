@@ -1,10 +1,10 @@
 "use client";
-import React, { useContext, useMemo } from "react";
+import React, { useContext, useMemo, useState } from "react";
 import Link from "next/link";
-import { AppContext, ChatMessage, User } from "@/context/AppContext";
+import { AppContext, messagePreview, ChatMessage, User } from "@/context/AppContext";
 import Avatar from "@/components/Avatar";
 import TimeAgo from "@/components/TimeAgo";
-import { cardClass } from "@/lib/ui";
+import { cardClass, inputClass } from "@/lib/ui";
 
 interface Conversation {
   user: User;
@@ -13,6 +13,7 @@ interface Conversation {
 
 export default function MessagesPage() {
   const { ready, currentUser, users, messages, blockedUserIds, blockedByUserIds } = useContext(AppContext);
+  const [query, setQuery] = useState("");
   const conversations = useMemo(() => {
     const latestByUser = new Map<number, ChatMessage>();
     messages.forEach((message) => {
@@ -31,16 +32,25 @@ export default function MessagesPage() {
       .sort((a, b) => b.lastMessage.createdAt - a.lastMessage.createdAt);
   }, [currentUser.id, messages, users]);
 
+  const needle = query.trim().toLowerCase().replace(/^@/, "");
+  const visible = conversations.filter(({ user }) =>
+    `${user.username} ${user.firstName} ${user.lastName}`.toLowerCase().includes(needle)
+  );
+
   return (
     <div className={cardClass}>
       <div className="border-b border-gray-200 px-5 py-4 dark:border-neutral-800">
         <h1 className="text-2xl font-black text-black dark:text-white">Сообщения</h1>
         <p className="mt-1 text-sm text-gray-500 dark:text-neutral-400">Личные переписки с другими пользователями.</p>
+        {conversations.length > 0 && (
+          <input type="search" aria-label="Поиск чатов" placeholder="Поиск чатов по имени или @логину"
+            className={`${inputClass} mt-3 text-sm`} value={query} onChange={(event) => setQuery(event.target.value)} />
+        )}
       </div>
       {!ready ? (
         <div className="py-12 text-center text-sm text-gray-500 dark:text-neutral-400">Загружаем сообщения…</div>
-      ) : conversations.length ? (
-        conversations.map(({ user, lastMessage }) => {
+      ) : visible.length ? (
+        visible.map(({ user, lastMessage }) => {
           const blocked = blockedUserIds.includes(user.id) || blockedByUserIds.includes(user.id);
           return (
             <Link
@@ -55,12 +65,14 @@ export default function MessagesPage() {
                   <TimeAgo ts={lastMessage.createdAt} className="shrink-0 text-xs text-gray-400 dark:text-neutral-500" />
                 </div>
                 <p className="truncate text-sm text-gray-500 dark:text-neutral-400">
-                  {blocked ? "Переписка ограничена блокировкой" : lastMessage.fromUserId === currentUser.id ? `Вы: ${lastMessage.text}` : lastMessage.text}
+                  {blocked ? "Переписка ограничена блокировкой" : lastMessage.fromUserId === currentUser.id ? `Вы: ${messagePreview(lastMessage)}` : messagePreview(lastMessage)}
                 </p>
               </div>
             </Link>
           );
         })
+      ) : needle ? (
+        <p role="status" className="p-8 text-center text-sm text-gray-500">Чаты не найдены.</p>
       ) : (
         <div className="px-5 py-14 text-center">
           <p className="mb-4 text-sm text-gray-500 dark:text-neutral-400">Пока нет переписок. Откройте профиль пользователя и нажмите «Написать».</p>
