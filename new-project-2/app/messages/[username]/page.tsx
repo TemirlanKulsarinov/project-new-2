@@ -96,16 +96,22 @@ function Conversation({ username }: { username: string }) {
   return (
     <div className={cardClass}>
       <BackBar label="Сообщения" fallback="/messages" />
-      <div className="flex items-center gap-3 border-b border-gray-200 px-5 py-4 dark:border-neutral-800">
-        <Avatar src={recipient.image} sizeClass="w-10 h-10" />
-        <div className="min-w-0 flex-1">
-          <Link href={`/u/${recipient.username}`} className="block truncate font-bold text-black hover:underline dark:text-white">
-            {recipient.firstName} {recipient.lastName}
-          </Link>
-          <span className="text-sm text-gray-500 dark:text-neutral-400">@{recipient.username}</span>
-        </div>
-        <Link href={`/u/${recipient.username}`} className="text-sm font-semibold text-purple-600 hover:underline dark:text-purple-400">
-          Профиль
+      <div className="border-b border-gray-200 px-5 py-4 dark:border-neutral-800">
+        <Link
+          href={`/u/${recipient.username}`}
+          className="group flex w-fit max-w-full items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-500"
+        >
+          <span aria-hidden="true">
+            <Avatar src={recipient.image} alt="" sizeClass="w-10 h-10" />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate font-bold text-black group-hover:underline dark:text-white">
+              {recipient.firstName} {recipient.lastName}
+            </span>
+            <span className="block truncate text-sm text-gray-500 group-hover:underline dark:text-neutral-400">
+              @{recipient.username}
+            </span>
+          </span>
         </Link>
       </div>
 
