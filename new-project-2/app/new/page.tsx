@@ -1,5 +1,5 @@
 "use client";
-import React, { useContext, useEffect, useRef, useState } from "react";
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppContext, DRAFT_KEY } from "@/context/AppContext";
 import { loadDraftMedia, saveDraftMedia, saveMediaFiles } from "@/lib/mediaStore";
@@ -10,6 +10,57 @@ import { cardClass, inputClass, primaryBtn } from "@/lib/ui";
 const MAX_MEDIA_FILES = 5;
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const MAX_TOTAL_SIZE = 50 * 1024 * 1024;
+
+const REVEAL_OPTIONS = Array.from({ length: 100 }, (_, index) => index + 1);
+const REVEAL_ROW_HEIGHT = 32;
+
+function RevealLikesPicker({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  const wheel = useRef<HTMLDivElement>(null);
+  const selected = Math.min(100, Math.max(1, Math.round(value) || 1));
+  const scrollSelection = useRef(selected);
+
+  useLayoutEffect(() => {
+    const element = wheel.current;
+    if (!element || scrollSelection.current === selected && element.scrollTop !== 0) return;
+    scrollSelection.current = selected;
+    element.scrollTop = (selected - 1) * REVEAL_ROW_HEIGHT;
+  }, [selected]);
+
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <div className="relative w-20 rounded-2xl bg-white/80 ring-1 ring-purple-200 dark:bg-neutral-900 dark:ring-purple-800">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-1 top-8 h-8 rounded-lg bg-purple-200/70 dark:bg-purple-800/70" />
+        <div
+          ref={wheel}
+          aria-label="Барабан лайков"
+          className="relative h-24 snap-y snap-mandatory overflow-y-auto overscroll-y-contain py-8 [scrollbar-width:none]"
+          onScroll={(event) => {
+            const next = Math.round(event.currentTarget.scrollTop / REVEAL_ROW_HEIGHT) + 1;
+            if (next === scrollSelection.current || next < 1 || next > 100) return;
+            scrollSelection.current = next;
+            onChange(next);
+          }}
+        >
+          {REVEAL_OPTIONS.map((option) => (
+            <button key={option} type="button" tabIndex={-1} aria-pressed={selected === option}
+              onClick={() => onChange(option)}
+              className="block h-8 w-full snap-center text-center text-sm font-semibold tabular-nums text-purple-800/65 aria-pressed:text-base aria-pressed:font-bold aria-pressed:text-purple-950 dark:text-purple-300/80 dark:aria-pressed:text-white">
+              {option}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="flex flex-col gap-1 text-xs text-purple-800 dark:text-purple-300">
+        Ввести число
+        <input
+          type="number" min={1} max={100} step={1} required value={value || ""}
+          onChange={(event) => onChange(Number(event.target.value))}
+          className="w-20 rounded-lg border border-purple-200 bg-white p-1.5 text-center text-sm font-bold text-black outline-none focus:ring-2 focus:ring-purple-400 dark:border-purple-700 dark:bg-neutral-800 dark:text-white"
+        />
+      </label>
+    </div>
+  );
+}
 
 function PendingMediaPreview({ file, onRemove }: { file: File; onRemove: () => void }) {
   const [src, setSrc] = useState("");
@@ -77,6 +128,7 @@ function PostComposer({ userId }: { userId: number }) {
   const [mediaError, setMediaError] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [draftError, setDraftError] = useState("");
+  const mediaInput = useRef<HTMLInputElement>(null);
   const draftWrites = useRef(Promise.resolve());
   const textKey = `${DRAFT_KEY}:${userId}`;
 
@@ -209,17 +261,14 @@ function PostComposer({ userId }: { userId: number }) {
                 <p className="mt-1 text-xs text-gray-500 dark:text-neutral-400">Фото, видео или аудио · до 5 файлов · хранятся на этом устройстве</p>
                 <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Медиа может раскрыть автора: проверьте, нет ли в кадре личных данных.</p>
               </div>
-              <label className="cursor-pointer rounded-full border border-gray-300 bg-white px-4 py-2 text-sm font-bold text-gray-800 transition hover:border-purple-400 hover:text-purple-700 dark:border-neutral-700 dark:bg-neutral-950 dark:text-gray-200 dark:hover:text-purple-300">
-                Добавить медиа
-                <input
-                  type="file"
-                  accept="image/*,video/*,audio/*"
-                  multiple
-                  onChange={addMediaFiles}
-                  className="sr-only"
-                  aria-label="Добавить фото, видео или аудио"
-                />
-              </label>
+              <button type="button" onClick={() => mediaInput.current?.click()}
+                aria-label="Добавить фото, видео или аудио" title="Добавить медиа"
+                className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-gray-300 bg-white text-gray-800 transition hover:border-purple-400 hover:text-purple-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-gray-200 dark:hover:text-purple-300">
+                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m21 11.5-8.9 8.9a5 5 0 0 1-7.1-7.1l9.2-9.2a3.5 3.5 0 0 1 5 5l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
+                </svg>
+              </button>
+              <input ref={mediaInput} type="file" accept="image/*,video/*,audio/*" multiple onChange={addMediaFiles} hidden />
             </div>
             {mediaFiles.length > 0 && (
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -236,27 +285,9 @@ function PostComposer({ userId }: { userId: number }) {
           </section>
 
           <div className="bg-purple-50 dark:bg-purple-900/20 p-4 rounded-xl border border-purple-100 dark:border-purple-800/50">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm font-semibold text-purple-900 dark:text-purple-300">Лайков для раскрытия:</span>
-              <input
-                type="number" min="1" max="100" value={revealLikes}
-                onChange={(e) => saveText(title, body, Number(e.target.value))} required
-                className="w-20 bg-white dark:bg-neutral-800 border border-purple-200 dark:border-purple-700 text-black dark:text-white rounded-lg p-1.5 text-center outline-none focus:ring-2 focus:ring-purple-400 font-bold"
-              />
-            </div>
-            <div className="flex gap-2 mt-3">
-              {[3, 5, 10, 25].map((n) => (
-                <button
-                  key={n} type="button" onClick={() => saveText(title, body, n)}
-                  className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors ${
-                    revealLikes === n
-                      ? "bg-purple-600 text-white border-purple-600"
-                      : "border-purple-200 dark:border-purple-700 text-purple-800 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/40"
-                  }`}
-                >
-                  {n}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-sm font-semibold text-purple-900 dark:text-purple-300">Лайков для раскрытия</span>
+              <RevealLikesPicker value={revealLikes} onChange={(value) => saveText(title, body, value)} />
             </div>
             <p className="text-xs text-purple-800/80 dark:text-purple-300/80 mt-3">
               Чем больше число, тем дольше вы останетесь анонимным. Свои лайки не считаются.
