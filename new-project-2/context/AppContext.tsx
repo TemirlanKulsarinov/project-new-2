@@ -55,6 +55,7 @@ export interface Post {
   reports: Report[];
   media: PostMedia[];
   repostedBy: number[];
+  deletionRequested?: boolean;
 }
 
 export type NotificationType = "reveal" | "comment" | "report";
@@ -289,7 +290,8 @@ interface AppContextType {
   updateUser: (id: number, firstName: string, lastName: string, bio: string) => Promise<boolean>;
   addPost: (title: string, body: string, revealLikes: number, media?: PostMedia[]) => number;
   editPost: (id: number, title: string, body: string) => boolean;
-  deletePost: (id: number) => void;
+  deletePost: (id: number) => "deleted" | "requested" | undefined;
+  rejectPostDeletion: (id: number) => void;
   toggleLike: (postId: number) => void;
   revealedPostId: number | null;
   toggleRepost: (postId: number) => void;
@@ -437,6 +439,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                       .map((c) => ({ ...c, reports: normalizeReports((c as Partial<Comment>).reports) }))
                   : [],
                 reports: normalizeReports(p.reports),
+                deletionRequested: p.deletionRequested === true,
                 media: Array.isArray(p.media)
                   ? p.media.filter((item): item is PostMedia =>
                       !!item &&
@@ -717,14 +720,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (id: number) => {
       const target = postsRef.current.find((post) => post.id === id);
       if (!target || !(target.userId === currentUserId || isModerator)) return;
-      setPosts((prev) => prev.filter((p) => p.id !== id || !(p.userId === currentUserId || isModerator)));
+      if (target.userId === currentUserId && Date.now() - target.createdAt >= POST_EDIT_WINDOW_MS) {
+        if (target.deletionRequested) return;
+        setPosts((prev) => prev.map((post) => post.id === id ? { ...post, deletionRequested: true } : post));
+        pushToast("Запрос на удаление отправлен модераторам");
+        return "requested" as const;
+      }
+      setPosts((prev) => prev.filter((post) => post.id !== id));
       void deleteMediaFiles(target.media).catch(() => {
         pushToast("Пост удалён, но не удалось очистить его медиафайлы");
       });
       pushToast("Пост удалён");
+      return "deleted" as const;
     },
     [currentUserId, isModerator, pushToast]
   );
+
+  const rejectPostDeletion = useCallback((id: number) => {
+    if (!isModerator) return;
+    setPosts((prev) => prev.map((post) =>
+      post.id === id && post.userId !== currentUserId && post.deletionRequested
+        ? { ...post, deletionRequested: false } : post
+    ));
+  }, [currentUserId, isModerator]);
 
   // Лайк можно поставить и снять. Автор не может лайкать свой пост,
   // иначе он сам раскрывал бы свою анонимность.
@@ -1022,7 +1040,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       blockedUserIds, blockedByUserIds, messages, accountReports,
       notifications: myNotifications, unreadCount, toasts,
       authStatus, savedAccounts, signOut, toggleTheme, updateUser,
-      addPost, editPost, deletePost, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
+      addPost, editPost, deletePost, rejectPostDeletion, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,
       reportPost, reportComment, dismissReports, dismissCommentReports,
@@ -1033,7 +1051,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       blockedUserIds, blockedByUserIds, messages, accountReports,
       myNotifications, unreadCount, toasts,
       authStatus, savedAccounts, signOut, toggleTheme, updateUser,
-      addPost, editPost, deletePost, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
+      addPost, editPost, deletePost, rejectPostDeletion, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage,
       addComment, deleteComment,
       reportPost, reportComment, dismissReports, dismissCommentReports,

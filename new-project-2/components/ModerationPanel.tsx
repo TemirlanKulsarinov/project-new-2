@@ -23,7 +23,7 @@ function accountReasonsSummary(reports: AccountReport[]) {
 }
 
 export default function ModerationPanel() {
-  const { ready, posts, users, accountReports, isModerator, deletePost, deleteComment, dismissReports, dismissCommentReports, dismissAccountReports } =
+  const { ready, posts, users, accountReports, currentUser, isModerator, deletePost, rejectPostDeletion, deleteComment, dismissReports, dismissCommentReports, dismissAccountReports } =
     useContext(AppContext);
 
   if (!ready) {
@@ -42,6 +42,7 @@ export default function ModerationPanel() {
     );
   }
 
+  const deletionRequests = posts.filter((post) => post.deletionRequested);
   const reportedPosts = posts.filter((p) => p.reports.length > 0).sort((a, b) => b.reports.length - a.reports.length);
   const reportedComments = posts
     .flatMap((p) => p.comments.filter((c) => c.reports.length > 0).map((c) => ({ post: p, comment: c })))
@@ -86,6 +87,29 @@ export default function ModerationPanel() {
       </div>
 
       <ModerationTrends />
+
+      <section aria-labelledby="deletion-requests" className="border-b border-gray-200 dark:border-neutral-800">
+        <h2 id="deletion-requests" className="p-5 text-lg font-bold">Запросы на удаление</h2>
+        {deletionRequests.length === 0 && <p className="px-5 pb-5 text-sm text-gray-500">Запросов пока нет.</p>}
+        {deletionRequests.map((post) => (
+          <div key={post.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-5 py-4 dark:border-neutral-800">
+            <Link href={`/post/${post.id}`} className="min-w-0 break-words font-semibold hover:underline">
+              {post.title}
+            </Link>
+            {post.userId === currentUser.id ? (
+              <p className="text-sm text-gray-500">Запрос рассмотрит другой модератор</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <button className="rounded-full border px-4 py-1.5 text-sm" onClick={() => rejectPostDeletion(post.id)}>Отклонить</button>
+                <button className="rounded-full bg-red-600 px-4 py-1.5 text-sm text-white"
+                  onClick={() => { if (window.confirm("Одобрить запрос и удалить пост?")) deletePost(post.id); }}>
+                  Одобрить удаление
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+      </section>
 
       {/* Жалобы на посты */}
       <h2 className="text-lg font-bold p-5 border-b border-gray-200 dark:border-neutral-800 text-black dark:text-white">

@@ -59,7 +59,7 @@ export default function Header() {
   }, [pathname]);
 
   const pendingReports =
-    posts.filter((p) => p.reports.length > 0).length +
+    posts.filter((p) => p.reports.length > 0 || p.deletionRequested).length +
     posts.reduce((sum, p) => sum + p.comments.filter((c) => c.reports.length > 0).length, 0) +
     accountReports.length;
 

@@ -142,7 +142,7 @@ export default function ExplorePage() {
   return (
     <div className={cardClass}>
       {/* Поиск, вкладки, сортировка */}
-      <div className="px-3 py-3 border-b border-gray-200 dark:border-neutral-800 flex flex-col gap-3 sm:px-5">
+      <div className="feed-toolbar flex flex-col gap-2 px-3 py-2 sm:px-5">
         <div role="search" aria-label="Поиск по постам" className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-40 flex-1">
             <svg className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

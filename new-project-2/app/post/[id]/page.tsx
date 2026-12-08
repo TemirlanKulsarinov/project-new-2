@@ -1,8 +1,8 @@
 "use client";
-import React, { useContext, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { AppContext } from "@/context/AppContext";
+import { AppContext, POST_EDIT_WINDOW_MS } from "@/context/AppContext";
 import PostRevealEffect from "@/components/PostRevealEffect";
 import Avatar from "@/components/Avatar";
 import VerifiedBadge from "@/components/VerifiedBadge";
@@ -34,6 +34,17 @@ export default function PostPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget>(null);
 
+  const post = posts.find((item) => String(item.id) === params.id);
+  const createdAt = post?.createdAt;
+  const [elapsedSinceCreation, setElapsedSinceCreation] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (createdAt === undefined) return;
+    const remaining = Math.max(0, createdAt + POST_EDIT_WINDOW_MS - Date.now());
+    const timer = window.setTimeout(() => setElapsedSinceCreation(createdAt), remaining);
+    return () => window.clearTimeout(timer);
+  }, [createdAt]);
+
   if (!ready) {
     return (
       <div className={cardClass}>
@@ -44,7 +55,6 @@ export default function PostPage() {
     );
   }
 
-  const post = posts.find((p) => String(p.id) === params.id);
   if (!post) {
     return (
       <div className={`${cardClass} p-10 text-center`}>
@@ -78,19 +88,27 @@ export default function PostPage() {
   const isAnon = post.isAnonymous;
   const justRevealed = !isAnon && revealedPostId === post.id;
   const canDelete = isOwn || isModerator;
-  const deleteAction = canDelete && (confirmDelete ? (
+  const needsApproval = isOwn && elapsedSinceCreation === post.createdAt;
+  const deleteAction = isOwn && post.deletionRequested ? (
+    <span role="status" className="px-3 py-1.5 text-sm text-gray-500 dark:text-neutral-400">
+      Запрос на удаление на рассмотрении
+    </span>
+  ) : canDelete && (confirmDelete ? (
     <span className="flex items-center gap-1">
       <button
-        onClick={() => { deletePost(post.id); router.push("/"); }}
+        onClick={() => {
+          if (deletePost(post.id) === "deleted") router.push("/");
+          setConfirmDelete(false);
+        }}
         className="text-sm font-bold px-3 py-1.5 rounded-lg bg-red-500 text-white"
       >
-        Да, удалить
+        {needsApproval ? "Отправить запрос" : "Да, удалить"}
       </button>
       <button onClick={() => setConfirmDelete(false)} className={ghostBtn}>Отмена</button>
     </span>
   ) : (
     <button onClick={() => setConfirmDelete(true)} className="text-sm font-semibold px-3 py-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20">
-      {isOwn ? "Удалить" : "Удалить как модератор"}
+      {needsApproval ? "Запросить удаление" : isOwn ? "Удалить" : "Удалить как модератор"}
     </button>
   ));
   const alreadyReported = post.reports.some((r) => r.userId === currentUser.id);
