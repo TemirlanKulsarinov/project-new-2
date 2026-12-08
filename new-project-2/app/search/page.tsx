@@ -59,7 +59,7 @@ export default function SearchPage() {
         <h1 className="text-2xl font-black">Поиск</h1>
         <div className="glass-header-panel feed-filter-panel">
           <div role="group" aria-label="Что искать" className="glass-slider"
-            style={{ "--glass-index": scope === "posts" ? 0 : 1, "--glass-count": scopes.length } as React.CSSProperties}>
+            style={{ "--glass-index": scope === "posts" ? 0 : 1 } as React.CSSProperties}>
             <span className="glass-slider-indicator" aria-hidden="true" />
             {scopes.map(({ id, label }) => (
               <button type="button" key={id} aria-pressed={scope === id} className="glass-nav-link"

@@ -107,7 +107,7 @@ export default function Header() {
 
         {!onAccountForm && hydrated && ready && authStatus === "signed-in" && (
           <nav aria-label="Основное меню" className="glass-slider" data-active={activeIndex >= 0}
-            style={{ "--glass-index": Math.max(0, activeIndex), "--glass-count": navigation.length } as CSSProperties}>
+            style={{ "--glass-index": Math.max(0, activeIndex) } as CSSProperties}>
             <span className="glass-slider-indicator" aria-hidden="true" />
             {navigation.map(({ href, label, icon }, index) => (
               <Link key={href} href={href} aria-label={label} title={label}

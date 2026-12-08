@@ -139,27 +139,27 @@ export default function ExplorePage() {
                 ))}
               </div>
             </div>
-            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-neutral-400">
-              Сортировка
-              <select
-                value={sort}
-                onChange={(e) => { setSort(e.target.value as Sort); setLimit(PAGE_SIZE); }}
-                className="bg-gray-100 dark:bg-neutral-900 text-black dark:text-white rounded-full px-3 py-1.5 text-sm font-semibold outline-none cursor-pointer"
-              >
-                <option value="trending">В тренде</option>
-                <option value="new">Новые</option>
-                <option value="popular">Популярные</option>
-                <option value="discussed">Обсуждаемые</option>
-              </select>
-            </label>
-            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-neutral-400">
-              Период
-              <select value={period} onChange={(e) => { setPeriod(e.target.value as FeedPeriod); setLimit(PAGE_SIZE); }}
-                className="rounded-full bg-gray-100 px-3 py-1.5 font-semibold text-black dark:bg-neutral-900 dark:text-white">
-                <option value="all">За всё время</option>
-                {PERIODS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-              </select>
-            </label>
+            <div className="feed-sort-options">
+              <label>
+                Сортировка
+                <select
+                  value={sort}
+                  onChange={(e) => { setSort(e.target.value as Sort); setLimit(PAGE_SIZE); }}
+                >
+                  <option value="trending">В тренде</option>
+                  <option value="new">Новые</option>
+                  <option value="popular">Популярные</option>
+                  <option value="discussed">Обсуждаемые</option>
+                </select>
+              </label>
+              <label>
+                Период
+                <select value={period} onChange={(e) => { setPeriod(e.target.value as FeedPeriod); setLimit(PAGE_SIZE); }}>
+                  <option value="all">За всё время</option>
+                  {PERIODS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                </select>
+              </label>
+            </div>
           </div>
         </div>
       </div>
