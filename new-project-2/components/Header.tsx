@@ -1,5 +1,5 @@
 "use client";
-import React, { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import React, { useCallback, useContext, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AppContext, FEED_PREFS_KEY } from "@/context/AppContext";
@@ -9,6 +9,7 @@ import VerifiedBadge from "@/components/VerifiedBadge";
 import ModeratorBadge from "@/components/ModeratorBadge";
 import NotificationsBell from "@/components/NotificationsBell";
 import { FEED_ROTATION_KEY } from "@/lib/trends";
+import { useScrollCollapse } from "@/lib/useScrollCollapse";
 import { useDismiss } from "@/lib/useModal";
 
 const navigation = [
@@ -39,24 +40,7 @@ export default function Header() {
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, close, menuRef);
 
-  const [feedHeaderHidden, setFeedHeaderHidden] = useState(false);
-  useEffect(() => {
-    if (pathname !== "/") return;
-    let anchor = Math.max(0, window.scrollY);
-    const onScroll = () => {
-      const y = Math.max(0, window.scrollY);
-      if (y <= 72 || y <= anchor - 8) {
-        setFeedHeaderHidden(false);
-      } else if (y >= anchor + 8) {
-        setFeedHeaderHidden(true);
-      } else {
-        return;
-      }
-      anchor = y;
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, [pathname]);
+  const [feedHeaderHidden] = useScrollCollapse(pathname === "/");
 
   const pendingReports =
     posts.filter((p) => p.reports.length > 0 || p.deletionRequested).length +

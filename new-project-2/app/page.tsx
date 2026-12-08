@@ -2,13 +2,15 @@
 import React, { useState, useContext, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { AppContext, FEED_PREFS_KEY } from "@/context/AppContext";
-import { FEED_ROTATION_KEY, PERIODS, postsInPeriod, rankTopics, trendScore, type TrendPeriod } from "@/lib/trends";
+import { FEED_ROTATION_KEY, PERIODS, postsInPeriod, TOPICS, trendScore, type TrendPeriod } from "@/lib/trends";
 import PostCard from "@/components/PostCard";
 import PostSkeleton from "@/components/PostSkeleton";
+import { useScrollCollapse } from "@/lib/useScrollCollapse";
 import { cardClass } from "@/lib/ui";
 
 
 type Tab = "all" | "following" | "anon" | "revealed";
+type FeedPeriod = TrendPeriod | "all";
 type Sort = "trending" | "new" | "popular" | "discussed";
 
 const TABS: { id: Tab; label: string }[] = [
@@ -27,10 +29,12 @@ export default function ExplorePage() {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("all");
   const [sort, setSort] = useState<Sort>("trending");
-  const [period, setPeriod] = useState<TrendPeriod>("week");
+  const [period, setPeriod] = useState<FeedPeriod>("all");
   const [rotation, setRotation] = useState(0);
   const [now, setNow] = useState<Date | null>(null);
-  const [activeTopic, setActiveTopic] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useScrollCollapse();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const showToolbar = !collapsed;
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const loadMoreRef = useRef<HTMLDivElement>(null);
@@ -38,78 +42,81 @@ export default function ExplorePage() {
   // Вкладка и сортировка запоминаются в localStorage.
   useEffect(() => {
     const restore = window.setTimeout(() => {
-      setNow(new Date());
       try {
         setRotation(Number(sessionStorage.getItem(FEED_ROTATION_KEY)) || 0);
         const raw = localStorage.getItem(FEED_PREFS_KEY);
         if (raw) {
-          const p = JSON.parse(raw) as { tab?: Tab; sort?: Sort; period?: TrendPeriod };
+          const p = JSON.parse(raw) as { tab?: Tab; sort?: Sort; dateRange?: FeedPeriod; period?: TrendPeriod };
           if (p.tab && TABS.some((t) => t.id === p.tab)) setTab(p.tab);
-          if (p.period && PERIODS.some((option) => option.id === p.period)) setPeriod(p.period);
+          const savedPeriod = p.dateRange ?? (p.sort === "popular" ? p.period : undefined);
+          if (savedPeriod && PERIODS.some((option) => option.id === savedPeriod)) setPeriod(savedPeriod);
           if (p.sort && SORTS.includes(p.sort)) setSort(p.sort);
         }
       } catch {}
       setPrefsLoaded(true);
     }, 0);
-    const tick = window.setInterval(() => setNow(new Date()), 60_000);
+
     return () => {
       window.clearTimeout(restore);
-      window.clearInterval(tick);
+
     };
   }, []);
 
   useEffect(() => {
+    const refresh = () => setNow(new Date());
+    const initial = window.setTimeout(refresh, 0);
+    const tick = window.setInterval(refresh, 60_000);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(tick);
+    };
+  }, [posts]);
+
+  useEffect(() => {
     if (!prefsLoaded) return;
     try {
-      localStorage.setItem(FEED_PREFS_KEY, JSON.stringify({ tab, sort, period }));
+      localStorage.setItem(FEED_PREFS_KEY, JSON.stringify({ tab, sort, dateRange: period }));
     } catch {}
   }, [tab, sort, period, prefsLoaded]);
 
   const availablePosts = useMemo(() => posts.filter(
     (post) => !blockedUserIds.includes(post.userId) && !blockedByUserIds.includes(post.userId)
   ), [posts, blockedUserIds, blockedByUserIds]);
-  const topics = useMemo(() => rankTopics(availablePosts), [availablePosts]);
-  const selectedTopic = topics.find((topic) => topic.name === activeTopic);
+  const searchablePosts = useMemo(() => availablePosts.map((post) => {
+    const text = `${post.title} ${post.body}`.toLowerCase();
+    const tags = new Set(text.match(/#[\p{L}\p{N}_]+/gu) ?? []);
+    for (const topic of TOPICS) {
+      if (topic.terms.some((term) => text.includes(term))) tags.add(topic.tag);
+    }
+    return { post, tags };
+  }), [availablePosts]);
+  const hashtagOptions = useMemo(() => [...new Set(searchablePosts.flatMap(({ tags }) => [...tags]))].sort(), [searchablePosts]);
+
   const visiblePosts = useMemo(() => {
-    let list = availablePosts;
-    if (tab === "following") {
-      list = list.filter((p) => !p.isAnonymous && followingIds.includes(p.userId));
-    } else if (tab === "anon") {
-      list = list.filter((p) => p.isAnonymous);
-    } else if (tab === "revealed") {
-      list = list.filter((p) => !p.isAnonymous);
-    }
-
-    if (selectedTopic) {
-      list = list.filter((post) => {
-        const text = `${post.title} ${post.body}`.toLowerCase();
-        return selectedTopic.terms.some((term) => text.includes(term));
-      });
-    }
-
     const q = query.trim().toLowerCase();
-    if (q) {
-      list = list.filter((p) => {
-        const authorVisible = !p.isAnonymous || isModerator;
-        return (
-          p.title.toLowerCase().includes(q) ||
-          p.body.toLowerCase().includes(q) ||
-          (authorVisible && users[p.userId]?.username.toLowerCase().includes(q))
-        );
-      });
-    }
+    const tags = q.match(/#[\p{L}\p{N}_]+/gu) ?? [];
+    const text = q.replace(/#[\p{L}\p{N}_]*/gu, " ").trim().replace(/\s+/g, " ");
+    const list = searchablePosts.filter(({ post, tags: postTags }) => {
+      if (tab === "following" && (post.isAnonymous || !followingIds.includes(post.userId))) return false;
+      if (tab === "anon" && !post.isAnonymous) return false;
+      if (tab === "revealed" && post.isAnonymous) return false;
+      if (!tags.every((tag) => postTags.has(tag))) return false;
+      const authorVisible = !post.isAnonymous || isModerator;
+      return !text || post.title.toLowerCase().includes(text) || post.body.toLowerCase().includes(text) ||
+        (authorVisible && users[post.userId]?.username.toLowerCase().includes(text));
+    }).map(({ post }) => post);
 
-    const sorted = sort === "popular" && now ? postsInPeriod(list, period, now) : [...list];
+    const sorted = period !== "all" && now ? postsInPeriod(list, period, now) : list;
     if (sort === "trending") sorted.sort((a, b) => trendScore(b) - trendScore(a) || b.createdAt - a.createdAt);
     if (sort === "new") sorted.sort((a, b) => b.createdAt - a.createdAt);
     if (sort === "popular") sorted.sort((a, b) => b.likes - a.likes || b.createdAt - a.createdAt);
     if (sort === "discussed") sorted.sort((a, b) => b.comments.length - a.comments.length);
-    if ((sort === "new" || sort === "trending") && tab === "all" && !q && !selectedTopic && sorted.length > 1) {
+    if (sort === "trending" && period === "all" && tab === "all" && !q && sorted.length > 1) {
       const offset = rotation % sorted.length;
       return [...sorted.slice(offset), ...sorted.slice(0, offset)];
     }
     return sorted;
-  }, [availablePosts, tab, query, sort, users, isModerator, followingIds, now, period, rotation, selectedTopic]);
+  }, [searchablePosts, tab, query, sort, users, isModerator, followingIds, now, period, rotation]);
 
   useEffect(() => {
     const sentinel = loadMoreRef.current;
@@ -131,77 +138,91 @@ export default function ExplorePage() {
 
   const resetFilters = () => {
     setQuery("");
-    setActiveTopic(null);
+    setPeriod("all");
     setTab("all");
     setLimit(PAGE_SIZE);
   };
 
   const shown = visiblePosts.slice(0, limit);
-  const filtered = query || activeTopic || tab !== "all";
+  const filtered = query || period !== "all" || tab !== "all";
 
   return (
     <div className={cardClass}>
       {/* Поиск, вкладки, сортировка */}
-      <div className="feed-toolbar flex flex-col gap-2 px-3 py-2 sm:px-5">
-        <div role="search" aria-label="Поиск по постам" className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-40 flex-1">
-            <svg className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <circle cx="11" cy="11" r="7" />
-              <path d="M20 20l-3.5-3.5" />
-            </svg>
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => { setQuery(e.target.value); setLimit(PAGE_SIZE); }}
-              placeholder="Найти пост"
-              aria-label="Найти пост"
-              className="w-full bg-gray-100 dark:bg-neutral-900 border border-transparent focus:border-purple-500 text-black dark:text-white rounded-full py-2 pl-10 pr-4 text-sm outline-none"
-            />
-          </div>
-          <select aria-label="Тема постов" value={activeTopic ?? ""}
-            onChange={(event) => { setActiveTopic(event.target.value || null); setLimit(PAGE_SIZE); }}
-            className="max-w-full rounded-full bg-gray-100 px-3 py-2 text-sm font-semibold dark:bg-neutral-900">
-            <option value="">Все темы</option>
-            {topics.filter(({ count, name }) => count > 0 || name === activeTopic).map(({ name }) => (
-              <option key={name} value={name}>{name}</option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="glass-header-panel feed-filter-panel">
-            <div role="group" aria-label="Тип постов" className="glass-slider"
-              style={{ "--glass-index": TABS.findIndex(({ id }) => id === tab) } as React.CSSProperties}>
-              <span className="glass-slider-indicator" aria-hidden="true" />
-              {TABS.map(({ id, label }) => (
-                <button type="button" key={id} aria-pressed={tab === id}
-                  onClick={() => { setTab(id); setLimit(PAGE_SIZE); }} className="glass-nav-link">
-                  {label}
-                </button>
-              ))}
+      <div className="feed-toolbar" data-collapsed={!showToolbar}>
+        {!showToolbar && <button type="button" aria-label="Открыть поиск и фильтры ленты" aria-controls="feed-controls"
+          onClick={() => { setCollapsed(false); requestAnimationFrame(() => searchRef.current?.focus({ preventScroll: true })); }}
+          className="feed-toolbar-toggle grid size-11 place-items-center rounded-full border border-purple-200 text-purple-900 focus-visible:outline-2 focus-visible:outline-violet-500 dark:border-purple-700 dark:text-purple-100">
+          <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <circle cx="10" cy="10" r="5.5" />
+            <path d="m14 14 4.5 4.5" />
+          </svg>
+        </button>}
+        <div id="feed-controls" inert={!showToolbar} className="feed-toolbar-controls flex flex-col gap-2 px-3 py-2 sm:px-5">
+          <div role="search" aria-label="Поиск по постам" className="group flex flex-col gap-2">
+            <div className="relative min-w-40 flex-1">
+              <svg className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
+              </svg>
+              <input
+                ref={searchRef}
+                type="search"
+                value={query}
+                onChange={(e) => { setQuery(e.target.value); setLimit(PAGE_SIZE); }}
+                placeholder="Найти пост или #хэштег"
+                aria-label="Найти пост"
+                className="w-full bg-gray-100 dark:bg-neutral-900 border border-transparent focus:border-purple-500 text-black dark:text-white rounded-full py-2 pl-10 pr-4 text-sm outline-none"
+              />
             </div>
+            {/(?:^|\s)#[\p{L}\p{N}_]*$/u.test(query) && (
+              <div className="hidden flex-wrap gap-1.5 group-focus-within:flex">
+                {hashtagOptions.filter((tag) => tag.startsWith(query.trim().split(/\s+/).at(-1)?.toLowerCase() ?? ""))
+                  .slice(0, 8).map((tag) => (
+                    <button type="button" key={tag}
+                      className="rounded-full bg-purple-100 px-3 py-1 text-xs font-semibold text-purple-800 dark:bg-purple-950 dark:text-purple-200"
+                      onClick={() => { setQuery(query.replace(/#[\p{L}\p{N}_]*$/u, tag)); setLimit(PAGE_SIZE); }}>
+                      {tag}
+                    </button>
+                  ))}
+              </div>
+            )}
           </div>
-          <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-neutral-400">
-            Сортировка
-            <select
-              value={sort}
-              onChange={(e) => { setSort(e.target.value as Sort); setLimit(PAGE_SIZE); }}
-              className="bg-gray-100 dark:bg-neutral-900 text-black dark:text-white rounded-full px-3 py-1.5 text-sm font-semibold outline-none cursor-pointer"
-            >
-              <option value="trending">В тренде</option>
-              <option value="new">Новые</option>
-              <option value="popular">Популярные</option>
-              <option value="discussed">Обсуждаемые</option>
-            </select>
-          </label>
-          {sort === "popular" && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="glass-header-panel feed-filter-panel">
+              <div role="group" aria-label="Тип постов" className="glass-slider"
+                style={{ "--glass-index": TABS.findIndex(({ id }) => id === tab) } as React.CSSProperties}>
+                <span className="glass-slider-indicator" aria-hidden="true" />
+                {TABS.map(({ id, label }) => (
+                  <button type="button" key={id} aria-pressed={tab === id}
+                    onClick={() => { setTab(id); setLimit(PAGE_SIZE); }} className="glass-nav-link">
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-neutral-400">
+              Сортировка
+              <select
+                value={sort}
+                onChange={(e) => { setSort(e.target.value as Sort); setLimit(PAGE_SIZE); }}
+                className="bg-gray-100 dark:bg-neutral-900 text-black dark:text-white rounded-full px-3 py-1.5 text-sm font-semibold outline-none cursor-pointer"
+              >
+                <option value="trending">В тренде</option>
+                <option value="new">Новые</option>
+                <option value="popular">Популярные</option>
+                <option value="discussed">Обсуждаемые</option>
+              </select>
+            </label>
             <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-neutral-400">
               Период
-              <select value={period} onChange={(e) => { setPeriod(e.target.value as TrendPeriod); setLimit(PAGE_SIZE); }}
+              <select value={period} onChange={(e) => { setPeriod(e.target.value as FeedPeriod); setLimit(PAGE_SIZE); }}
                 className="rounded-full bg-gray-100 px-3 py-1.5 font-semibold text-black dark:bg-neutral-900 dark:text-white">
+                <option value="all">За всё время</option>
                 {PERIODS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
               </select>
             </label>
-          )}
+          </div>
         </div>
       </div>
 
@@ -217,17 +238,15 @@ export default function ExplorePage() {
         {ready && visiblePosts.length === 0 && (
           <div className="text-center py-16 px-5">
             <p className="text-gray-500 dark:text-neutral-500 mb-4">
-              {tab === "following" && !query && !activeTopic
+              {tab === "following" && !query && period === "all"
                 ? followingIds.length === 0
                   ? "Вы пока ни на кого не подписаны. Найдите интересных авторов и настройте свою ленту."
                   : "У авторов, на которых вы подписаны, пока нет раскрытых постов."
                 : filtered
                   ? "Ничего не найдено. Попробуйте изменить поиск или фильтр."
-                  : sort === "popular"
-                    ? "За выбранный период публикаций нет."
-                    : "В ленте пока пусто. Опубликуйте первый пост."}
+                  : "В ленте пока пусто. Опубликуйте первый пост."}
             </p>
-            {tab === "following" && !query && !activeTopic && followingIds.length === 0 ? (
+            {tab === "following" && !query && period === "all" && followingIds.length === 0 ? (
               <Link href="/following" className="inline-block text-sm font-bold px-5 py-2 rounded-full bg-black dark:bg-white text-white dark:text-black">
                 Найти авторов
               </Link>

@@ -436,3 +436,29 @@ body:has(.glass-header[data-feed-hidden="true"]:not(:focus-within)) .feed-toolba
     transition: transform .38s cubic-bezier(.24, 1.35, .48, 1), opacity .2s ease;
   }
 }
+
+.feed-toolbar[data-collapsed="true"] {
+  pointer-events: none;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.feed-toolbar[data-collapsed="true"] .feed-toolbar-controls {
+  visibility: hidden;
+}
+
+.feed-toolbar-toggle {
+  position: absolute;
+  top: .25rem;
+  right: .5rem;
+  pointer-events: auto;
+  background: #f6f0ffed;
+  box-shadow: 0 .25rem .8rem #21153630;
+  backdrop-filter: blur(12px);
+}
+
+.dark .feed-toolbar-toggle {
+  background: #2d233eee;
+}
