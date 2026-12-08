@@ -279,7 +279,7 @@ body {
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--glass-count, 4), minmax(0, 1fr));
   align-self: center;
   padding: var(--glass-inset);
   border: 1px solid #9783b326;
@@ -293,7 +293,7 @@ body {
   top: var(--glass-inset);
   bottom: var(--glass-inset);
   left: var(--glass-inset);
-  width: calc((100% - 2 * var(--glass-inset)) / 4);
+  width: calc((100% - 2 * var(--glass-inset)) / var(--glass-count, 4));
   border: 1px solid #ffffff70;
   border-radius: inherit;
   background: var(--glass-selection);
@@ -438,14 +438,4 @@ body:has(.glass-header[data-feed-hidden="true"]:not(:focus-within)) .feed-toolba
   .feed-filter-panel .glass-slider-indicator {
     transition: transform .38s cubic-bezier(.24, 1.35, .48, 1), opacity .2s ease;
   }
-}
-
-.feed-toolbar-toggle {
-  background: #f6f0ffed;
-  box-shadow: 0 .25rem .8rem #21153630;
-  backdrop-filter: blur(12px);
-}
-
-.dark .feed-toolbar-toggle {
-  background: #2d233eee;
 }
