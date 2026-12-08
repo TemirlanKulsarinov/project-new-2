@@ -1,9 +1,10 @@
 "use client";
-import React, { useCallback, useContext, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import React, { useCallback, useContext, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AppContext, FEED_PREFS_KEY } from "@/context/AppContext";
 import AccountSwitcher from "@/components/AccountSwitcher";
+import HeaderNavigation from "@/components/HeaderNavigation";
 import Avatar from "@/components/Avatar";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import ModeratorBadge from "@/components/ModeratorBadge";
@@ -11,14 +12,6 @@ import NotificationsBell from "@/components/NotificationsBell";
 import { FEED_ROTATION_KEY } from "@/lib/trends";
 import { useScrollCollapse } from "@/lib/useScrollCollapse";
 import { useDismiss } from "@/lib/useModal";
-
-const navigation = [
-  { href: "/", label: "Обзор", icon: "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" },
-  { href: "/search", label: "Поиск", icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 4 4" },
-  { href: "/following", label: "Подписки", icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M20 8v6m-3-3h6" },
-  { href: "/messages", label: "Сообщения", icon: "M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 21l1.8-5.4a8.5 8.5 0 1 1 16.2-4.1Z" },
-  { href: "/saved", label: "Сохранённое", icon: "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" },
-];
 
 // Загружаемые из браузера данные могут обновиться до гидратации шапки.
 const subscribeHydration = () => () => {};
@@ -33,9 +26,6 @@ export default function Header() {
   const theme = hydrated ? currentTheme : "light";
   const pathname = usePathname();
   const onAccountForm = pathname === "/login" || pathname === "/register";
-  const activeIndex = navigation.findIndex(({ href }) =>
-    href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`)
-  );
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
@@ -106,24 +96,7 @@ export default function Header() {
         </a>
 
         {!onAccountForm && hydrated && ready && authStatus === "signed-in" && (
-          <nav aria-label="Основное меню" className="header-navigation"
-            style={{
-              "--nav-share": 1 / navigation.length,
-              "--nav-index": Math.max(0, activeIndex),
-            } as CSSProperties}>
-            <span className="header-navigation-indicator" aria-hidden="true" data-visible={activeIndex >= 0} />
-            {navigation.map(({ href, label, icon }, index) => (
-              <Link key={href} href={href} aria-label={label} title={label}
-                aria-current={activeIndex === index ? "page" : undefined}
-                className="header-navigation-link">
-                <svg className="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                  strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d={icon} />
-                </svg>
-                <span className="hidden md:inline">{label}</span>
-              </Link>
-            ))}
-          </nav>
+          <HeaderNavigation pathname={pathname} />
         )}
 
         {!onAccountForm && <div className="glass-header-controls">
