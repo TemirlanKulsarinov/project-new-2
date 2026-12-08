@@ -106,13 +106,16 @@ export default function Header() {
         </a>
 
         {!onAccountForm && hydrated && ready && authStatus === "signed-in" && (
-          <nav aria-label="Основное меню" className="glass-slider" data-active={activeIndex >= 0}
-            style={{ "--glass-index": Math.max(0, activeIndex) } as CSSProperties}>
-            <span className="glass-slider-indicator" aria-hidden="true" />
+          <nav aria-label="Основное меню" className="header-navigation"
+            style={{
+              "--nav-share": 1 / navigation.length,
+              "--nav-index": Math.max(0, activeIndex),
+            } as CSSProperties}>
+            <span className="header-navigation-indicator" aria-hidden="true" data-visible={activeIndex >= 0} />
             {navigation.map(({ href, label, icon }, index) => (
               <Link key={href} href={href} aria-label={label} title={label}
                 aria-current={activeIndex === index ? "page" : undefined}
-                className="glass-nav-link">
+                className="header-navigation-link">
                 <svg className="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                   strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d={icon} />
