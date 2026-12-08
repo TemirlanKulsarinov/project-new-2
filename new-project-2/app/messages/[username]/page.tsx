@@ -2,7 +2,7 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { AppContext, CHAT_REACTIONS, isInConversation, messagePreview, type ChatMessage } from "@/context/AppContext";
+import { AppContext, CHAT_REACTIONS, MESSAGE_EDIT_WINDOW_MS, isInConversation, messagePreview, type ChatMessage } from "@/context/AppContext";
 import ChatAttachment from "@/components/ChatAttachment";
 import { deleteMediaFiles, saveChatFiles } from "@/lib/mediaStore";
 import Avatar from "@/components/Avatar";
@@ -23,6 +23,10 @@ function Conversation({ username }: { username: string }) {
   const [fileError, setFileError] = useState("");
   const sending = useRef(false);
   const [pending, setPending] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const searchToggleRef = useRef<HTMLButtonElement>(null);
+  const [now, setNow] = useState(0);
   const [query, setQuery] = useState("");
   const [replyTo, setReplyTo] = useState<ChatMessage>();
   const [editing, setEditing] = useState<ChatMessage>();
@@ -49,6 +53,25 @@ function Conversation({ username }: { username: string }) {
     if (history && !query) history.scrollTop = history.scrollHeight;
   }, [conversation.length, query]);
 
+  const actionMessage = conversation.find((message) => message.id === actionId);
+  const actionDeadline = actionMessage ? actionMessage.createdAt + MESSAGE_EDIT_WINDOW_MS : 0;
+  const editDeadline = editing ? editing.createdAt + MESSAGE_EDIT_WINDOW_MS : 0;
+  const editExpired = !!editing && now >= editDeadline;
+
+  useEffect(() => {
+    const nextDeadline = Math.min(
+      actionDeadline > now ? actionDeadline : Infinity,
+      editDeadline > now ? editDeadline : Infinity
+    );
+    if (!Number.isFinite(nextDeadline)) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, nextDeadline - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [actionDeadline, editDeadline, now]);
+
+  useEffect(() => {
+    if (searchOpen) searchRef.current?.focus();
+  }, [searchOpen]);
+
   if (!ready) {
     return <div className={`${cardClass} p-10 text-center text-gray-500 dark:text-neutral-400`}>Загружаем переписку…</div>;
   }
@@ -66,6 +89,7 @@ function Conversation({ username }: { username: string }) {
     event.preventDefault();
     if (sending.current) return;
     if (editing) {
+      setNow(Date.now());
       if (editMessage(editing.id, editedText)) setEditing(undefined);
       return;
     }
@@ -96,7 +120,7 @@ function Conversation({ username }: { username: string }) {
   return (
     <div className={cardClass}>
       <BackBar label="Сообщения" fallback="/messages" />
-      <div className="border-b border-gray-200 px-5 py-4 dark:border-neutral-800">
+      <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-5 py-4 dark:border-neutral-800">
         <Link
           href={`/u/${recipient.username}`}
           className="group flex w-fit max-w-full items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-violet-500"
@@ -113,10 +137,29 @@ function Conversation({ username }: { username: string }) {
             </span>
           </span>
         </Link>
+        <button ref={searchToggleRef} type="button" aria-label="Поиск в переписке"
+          aria-expanded={searchOpen} aria-controls="conversation-search"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-gray-600 hover:bg-gray-100 aria-expanded:text-violet-600 dark:text-gray-300 dark:hover:bg-neutral-800 dark:aria-expanded:text-violet-400"
+          onClick={() => {
+            if (searchOpen) setQuery("");
+            setSearchOpen(!searchOpen);
+          }}>
+          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-4-4" />
+          </svg>
+        </button>
       </div>
 
-      <div className="px-4 pt-3">
-        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+      <div id="conversation-search" hidden={!searchOpen} className="px-4 pt-3">
+        <input ref={searchRef} type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            setSearchOpen(false);
+            setQuery("");
+            searchToggleRef.current?.focus();
+          }}
           aria-label="Поиск в переписке" placeholder="Поиск в переписке" className={`${inputClass} text-sm`} />
       </div>
       <div ref={historyRef} className="flex max-h-[60vh] min-h-[35vh] flex-col gap-3 overflow-y-auto p-5">
@@ -157,7 +200,10 @@ function Conversation({ username }: { username: string }) {
                   <TimeAgo ts={message.createdAt} />
                   {(!blocked || own) && <button type="button" className="rounded px-1 text-base leading-none"
                     aria-label="Действия с сообщением" aria-expanded={actionId === message.id}
-                    onClick={() => setActionId(actionId === message.id ? undefined : message.id)}>⋯</button>}
+                    onClick={() => {
+                      setNow(Date.now());
+                      setActionId(actionId === message.id ? undefined : message.id);
+                    }}>⋯</button>}
                 </div>
                 {actionId === message.id && (
                   <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-current/25 pt-2 text-xs">
@@ -172,7 +218,10 @@ function Conversation({ username }: { username: string }) {
                       ))}
                     </>}
                     {own && <>
-                      {!blocked && <button type="button" onClick={() => {
+                      {!blocked && now < actionDeadline && <button type="button" onClick={() => {
+                        const clickedAt = Date.now();
+                        setNow(clickedAt);
+                        if (clickedAt >= actionDeadline) return;
                         setEditing(message); setEditedText(message.text); setActionId(undefined); composerRef.current?.focus();
                       }}>Редактировать</button>}
                       <button type="button" onClick={() => {
@@ -208,6 +257,7 @@ function Conversation({ username }: { username: string }) {
               }}>Отмена</button>
             </div>
           )}
+          {editExpired && <p role="status" className="w-full text-sm text-red-600 dark:text-red-400">10 минут с отправки истекли.</p>}
           {fileError && <p role="alert" className="w-full text-sm text-red-600 dark:text-red-400">{fileError}</p>}
           {!editing && files.length > 0 && (
             <ul className="flex w-full flex-wrap gap-2 text-xs">
@@ -249,14 +299,14 @@ function Conversation({ username }: { username: string }) {
               }
             }}
             placeholder="Напишите сообщение…"
-            disabled={pending}
+            disabled={pending || editExpired}
             maxLength={1000}
             rows={2}
             className={`${inputClass} min-h-12 min-w-0 flex-1 resize-none text-sm`}
           />
           <button
             type="submit"
-            disabled={pending || !(editing ? editedText.trim() || editing.attachments?.length : text.trim() || files.length)}
+            disabled={pending || editExpired || !(editing ? editedText.trim() || editing.attachments?.length : text.trim() || files.length)}
             className="shrink-0 rounded-full bg-black px-5 py-2.5 text-sm font-bold text-white transition disabled:opacity-40 dark:bg-white dark:text-black"
           >
             {pending ? "Отправляем…" : editing ? "Сохранить" : "Отправить"}

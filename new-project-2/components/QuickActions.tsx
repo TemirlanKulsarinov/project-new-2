@@ -10,7 +10,7 @@ const actionStyle = "flex h-14 items-center gap-2 rounded-full px-4 text-sm font
 export default function QuickActions() {
   const { authStatus } = useContext(AppContext);
   const pathname = usePathname();
-  if (authStatus !== "signed-in" || pathname === "/login" || pathname === "/register") return null;
+  if (authStatus !== "signed-in" || pathname !== "/") return null;
 
   return (
     <nav aria-label="Быстрые действия" className="quick-actions">

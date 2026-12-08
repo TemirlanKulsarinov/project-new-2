@@ -72,6 +72,8 @@ export interface AppNotification {
   read: boolean;
 }
 
+export const MESSAGE_EDIT_WINDOW_MS = 10 * 60 * 1000;
+
 export const CHAT_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🔥"] as const;
 
 export interface ChatMessage {
@@ -957,6 +959,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return false;
     }
     const editedAt = Date.now();
+    if (editedAt >= target.createdAt + MESSAGE_EDIT_WINDOW_MS) return false;
     setMessages((prev) => prev.map((message) => message.id === id && message.fromUserId === currentUserId
       ? { ...message, text, editedAt } : message));
     return true;
