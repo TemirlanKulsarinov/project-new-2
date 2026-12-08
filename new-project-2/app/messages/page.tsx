@@ -3,7 +3,6 @@ import React, { useContext, useMemo } from "react";
 import Link from "next/link";
 import { AppContext, ChatMessage, User } from "@/context/AppContext";
 import Avatar from "@/components/Avatar";
-import BackBar from "@/components/BackBar";
 import TimeAgo from "@/components/TimeAgo";
 import { cardClass } from "@/lib/ui";
 
@@ -34,7 +33,6 @@ export default function MessagesPage() {
 
   return (
     <div className={cardClass}>
-      <BackBar label="В ленту" />
       <div className="border-b border-gray-200 px-5 py-4 dark:border-neutral-800">
         <h1 className="text-2xl font-black text-black dark:text-white">Сообщения</h1>
         <p className="mt-1 text-sm text-gray-500 dark:text-neutral-400">Личные переписки с другими пользователями.</p>
