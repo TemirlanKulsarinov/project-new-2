@@ -2,6 +2,7 @@
 import React, { useContext } from "react";
 import Link from "next/link";
 import { AccountReport, AppContext, Report } from "@/context/AppContext";
+import ModerationStats from "@/components/ModerationStats";
 import ModerationTrends from "@/components/ModerationTrends";
 import PostCard from "@/components/PostCard";
 import BackBar from "@/components/BackBar";
@@ -22,8 +23,17 @@ function accountReasonsSummary(reports: AccountReport[]) {
   return [...counts.entries()].map(([reason, count]) => (count > 1 ? `${reason} ×${count}` : reason)).join(", ");
 }
 
+function withReason(label: string, apply: (reason: string) => void) {
+  const reason = window.prompt(label)?.trim();
+  if (reason) apply(reason);
+}
+
+const decisions: Record<string, string> = {
+  approve: "Удаление одобрено", reject: "Удаление отклонено", delete: "Материал удалён", dismiss: "Жалоба отклонена",
+};
+
 export default function ModerationPanel() {
-  const { ready, posts, users, accountReports, currentUser, isModerator, deletePost, rejectPostDeletion, deleteComment, dismissReports, dismissCommentReports, dismissAccountReports } =
+  const { ready, posts, users, accountReports, moderationLog, currentUser, isModerator, deletePost, rejectPostDeletion, deleteComment, dismissReports, dismissCommentReports, dismissAccountReports } =
     useContext(AppContext);
 
   if (!ready) {
@@ -86,6 +96,7 @@ export default function ModerationPanel() {
         </div>
       </div>
 
+      <ModerationStats />
       <ModerationTrends />
 
       <section aria-labelledby="deletion-requests" className="border-b border-gray-200 dark:border-neutral-800">
@@ -93,16 +104,16 @@ export default function ModerationPanel() {
         {deletionRequests.length === 0 && <p className="px-5 pb-5 text-sm text-gray-500">Запросов пока нет.</p>}
         {deletionRequests.map((post) => (
           <div key={post.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-5 py-4 dark:border-neutral-800">
-            <Link href={`/post/${post.id}`} className="min-w-0 break-words font-semibold hover:underline">
+            <Link href={`/post/${post.id}?review=1`} className="min-w-0 break-words font-semibold hover:underline">
               {post.title}
             </Link>
             {post.userId === currentUser.id ? (
               <p className="text-sm text-gray-500">Запрос рассмотрит другой модератор</p>
             ) : (
               <div className="flex flex-wrap gap-2">
-                <button className="rounded-full border px-4 py-1.5 text-sm" onClick={() => rejectPostDeletion(post.id)}>Отклонить</button>
+                <button className="rounded-full border px-4 py-1.5 text-sm" onClick={() => withReason("Почему отклоняете запрос?", (reason) => rejectPostDeletion(post.id,reason))}>Отклонить</button>
                 <button className="rounded-full bg-red-600 px-4 py-1.5 text-sm text-white"
-                  onClick={() => { if (window.confirm("Одобрить запрос и удалить пост?")) deletePost(post.id); }}>
+                  onClick={() => withReason("Причина одобрения удаления", (reason) => void deletePost(post.id,reason))}>
                   Одобрить удаление
                 </button>
               </div>
@@ -120,7 +131,7 @@ export default function ModerationPanel() {
       ) : (
         reportedPosts.map((post) => (
           <div key={post.id} className="border-b border-gray-200 dark:border-neutral-800">
-            <PostCard post={post} />
+            <PostCard post={post} review />
             <div className="px-5 pb-4 -mt-1 bg-white dark:bg-black">
               <p className="text-sm text-gray-600 dark:text-neutral-400">
                 {post.reports.length} {plural(post.reports.length, ["жалоба", "жалобы", "жалоб"])}: {reasonsSummary(post.reports)}
@@ -128,13 +139,13 @@ export default function ModerationPanel() {
               <p className="text-xs text-gray-400 dark:text-neutral-500 mt-0.5">От {names(post.reports)}</p>
               <div className="flex gap-2 mt-3 justify-end">
                 <button
-                  onClick={() => dismissReports(post.id)}
+                  onClick={() => withReason("Почему оставляете пост?", (reason) => dismissReports(post.id,reason))}
                   className="text-sm font-semibold px-4 py-1.5 rounded-full border border-gray-300 dark:border-neutral-700 text-gray-800 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-neutral-800"
                 >
                   Оставить пост
                 </button>
                 <button
-                  onClick={() => { if (window.confirm("Удалить этот пост?")) deletePost(post.id); }}
+                  onClick={() => withReason("Причина удаления поста", (reason) => void deletePost(post.id,reason))}
                   className="text-sm font-bold px-4 py-1.5 rounded-full bg-red-500 text-white hover:bg-red-600"
                 >
                   Удалить
@@ -160,7 +171,7 @@ export default function ModerationPanel() {
                 <Link href={`/u/${cu.username}`} className="font-bold text-black dark:text-white hover:underline">@{cu.username}</Link>
                 <TimeAgo ts={comment.createdAt} className="text-xs text-gray-400 dark:text-neutral-500" />
                 <span className="text-xs text-gray-400 dark:text-neutral-500">· в посте</span>
-                <Link href={`/post/${post.id}`} className="text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline">
+                <Link href={`/post/${post.id}?review=1`} className="text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline">
                   «{post.title}»
                 </Link>
               </div>
@@ -171,13 +182,13 @@ export default function ModerationPanel() {
               <p className="text-xs text-gray-400 dark:text-neutral-500 mt-0.5">От {names(comment.reports)}</p>
               <div className="flex gap-2 mt-3 justify-end">
                 <button
-                  onClick={() => dismissCommentReports(post.id, comment.id)}
+                  onClick={() => withReason("Почему оставляете комментарий?", (reason) => dismissCommentReports(post.id,comment.id,reason))}
                   className="text-sm font-semibold px-4 py-1.5 rounded-full border border-gray-300 dark:border-neutral-700 text-gray-800 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-neutral-800"
                 >
                   Оставить комментарий
                 </button>
                 <button
-                  onClick={() => { if (window.confirm("Удалить этот комментарий?")) deleteComment(post.id, comment.id); }}
+                  onClick={() => withReason("Причина удаления комментария", (reason) => deleteComment(post.id,comment.id,reason))}
                   className="text-sm font-bold px-4 py-1.5 rounded-full bg-red-500 text-white hover:bg-red-600"
                 >
                   Удалить
@@ -209,7 +220,7 @@ export default function ModerationPanel() {
               <p className="text-xs text-gray-400 dark:text-neutral-500 mt-0.5">От {accountReportNames(reports)}</p>
               <div className="mt-3 flex justify-end">
                 <button
-                  onClick={() => dismissAccountReports(userId)}
+                  onClick={() => withReason("Причина закрытия жалоб", (reason) => dismissAccountReports(userId,reason))}
                   className="text-sm font-semibold px-4 py-1.5 rounded-full border border-gray-300 dark:border-neutral-700 text-gray-800 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-neutral-800"
                 >
                   Закрыть жалобы
@@ -220,6 +231,16 @@ export default function ModerationPanel() {
         })
       )}
 
+      <section className="border-b border-gray-200 p-5 dark:border-neutral-800">
+        <h2 className="mb-3 text-lg font-bold">Журнал решений</h2>
+        {moderationLog.length ? <ul className="space-y-3">
+          {moderationLog.map((decision) => <li key={decision.id} className="border-b border-gray-100 pb-2 text-sm dark:border-neutral-800">
+            <div className="flex flex-wrap gap-x-3"><strong>{decisions[decision.decision]}</strong><TimeAgo ts={decision.createdAt} /></div>
+            <span>{decision.reason}</span>
+          </li>)}
+        </ul> : <p className="text-sm text-gray-500">Решений пока нет.</p>}
+      </section>
+
       {/* Скрытые авторы */}
       <h2 className="text-lg font-bold p-5 border-b border-gray-200 dark:border-neutral-800 text-black dark:text-white">
         Анонимные посты и их авторы
@@ -227,7 +248,7 @@ export default function ModerationPanel() {
       {anonymous.length === 0 ? (
         <p className="text-center text-gray-500 dark:text-neutral-500 py-10 text-sm">Анонимных постов нет.</p>
       ) : (
-        anonymous.map((post) => <PostCard key={post.id} post={post} />)
+        anonymous.map((post) => <PostCard key={post.id} post={post} review />)
       )}
     </div>
   );

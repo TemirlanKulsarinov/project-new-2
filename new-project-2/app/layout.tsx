@@ -59,7 +59,7 @@ export default function RootLayout({
           </main>
           <footer className="relative z-10 max-w-2xl mx-auto px-4 pb-10 text-center text-xs text-gray-500 dark:text-neutral-500">
             <span className="bg-white/80 dark:bg-black/70 backdrop-blur px-3 py-1.5 rounded-full inline-block">
-              SecretSpace · аккаунты хранятся на сервере, публикации и черновики — в браузере.
+              SecretSpace · публикации и сообщения доступны с разных устройств. Черновики остаются в этом браузере.
             </span>
           </footer>
           <Suspense>

@@ -40,13 +40,13 @@ export default function PostEditor({ post, children }: { post: Post; children: R
   return (
     <>
       {children}
-      <form className="mt-2 grid w-full gap-3" onSubmit={(event) => {
+      <form className="mt-2 grid w-full gap-3" onSubmit={async (event) => {
         event.preventDefault();
         if (!title.trim() || !body.trim()) {
           setError("Заполните заголовок и текст.");
           return;
         }
-        if (editPost(post.id, title, body)) setEditing(false);
+        if (await editPost(post.id, title, body)) setEditing(false);
         else setError("Срок редактирования истёк.");
       }}>
         <input aria-label="Заголовок поста" value={title} maxLength={80} required className={inputClass}

@@ -20,10 +20,15 @@ export default function SettingsPage() {
 
 function SettingsForm({ currentUser }: { currentUser: User }) {
   const router = useRouter();
-  const { updateUser } = useContext(AppContext);
+  const { updateUser, profileDetails, updateProfileDetails, posts } = useContext(AppContext);
   const [firstName, setFirstName] = useState(currentUser.firstName);
   const [lastName, setLastName] = useState(currentUser.lastName);
   const [bio, setBio] = useState(currentUser.bio);
+  const details = profileDetails[currentUser.id];
+  const [coverUrl, setCoverUrl] = useState(details?.coverUrl ?? "");
+  const [linkUrl, setLinkUrl] = useState(details?.linkUrl ?? "");
+  const [pinnedPostId, setPinnedPostId] = useState(details?.pinnedPostId);
+  const pinnablePosts = posts.filter((post) => post.userId === currentUser.id && !post.isAnonymous);
   const [saving, setSaving] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
@@ -31,7 +36,7 @@ function SettingsForm({ currentUser }: { currentUser: User }) {
     if (saving || !firstName.trim() || !lastName.trim()) return;
     setSaving(true);
     const saved = await updateUser(currentUser.id, firstName.trim(), lastName.trim(), bio);
-    if (saved) router.push(`/u/${currentUser.username}`);
+    if (saved && await updateProfileDetails({ coverUrl, linkUrl, pinnedPostId })) router.push(`/u/${currentUser.username}`);
     else setSaving(false);
   };
 
@@ -65,6 +70,21 @@ function SettingsForm({ currentUser }: { currentUser: User }) {
         <textarea id="st-bio" value={bio} onChange={(e) => setBio(e.target.value)} maxLength={200} className={`${inputClass} min-h-[100px] resize-none`} />
       </div>
 
+      <label className={labelClass}>Обложка профиля
+        <input type="url" maxLength={400} value={coverUrl} onChange={(event) => setCoverUrl(event.target.value)}
+          placeholder="https://… адрес изображения" className={inputClass} />
+      </label>
+      <label className={labelClass}>Ссылка в профиле
+        <input type="url" maxLength={400} value={linkUrl} onChange={(event) => setLinkUrl(event.target.value)}
+          placeholder="https://…" className={inputClass} />
+      </label>
+      <label className={labelClass}>Закреплённый пост
+        <select className={inputClass} value={pinnedPostId ?? ""}
+          onChange={(event) => setPinnedPostId(Number(event.target.value) || undefined)}>
+          <option value="">Без закрепления</option>
+          {pinnablePosts.map(({id,title}) => <option key={id} value={id}>{title}</option>)}
+        </select>
+      </label>
       <div className="flex justify-end pt-1">
         <button type="submit" disabled={saving} className={`${primaryBtn} outline-2 outline-offset-2 outline-transparent transition-[outline-color] hover:outline-violet-500 focus-visible:outline-violet-500`}>{saving ? "Сохраняем…" : "Сохранить"}</button>
       </div>

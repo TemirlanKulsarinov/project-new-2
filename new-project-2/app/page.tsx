@@ -3,6 +3,7 @@ import React, { useState, useContext, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { AppContext, FEED_PREFS_KEY } from "@/context/AppContext";
 import { FEED_ROTATION_KEY, PERIODS, postsInPeriod, trendScore, type TrendPeriod } from "@/lib/trends";
+import { hashtags } from "@/lib/social";
 import PostCard from "@/components/PostCard";
 import PostSkeleton from "@/components/PostSkeleton";
 import { cardClass } from "@/lib/ui";
@@ -23,7 +24,7 @@ const PAGE_SIZE = 8;
 
 // Главная страница: лента постов (адрес /)
 export default function ExplorePage() {
-  const { ready, posts, followingIds, blockedUserIds, blockedByUserIds } = useContext(AppContext);
+  const { ready, posts, followingIds, tags, blockedUserIds, blockedByUserIds } = useContext(AppContext);
 
   const [tab, setTab] = useState<Tab>("all");
   const [sort, setSort] = useState<Sort>("trending");
@@ -84,16 +85,38 @@ export default function ExplorePage() {
     });
 
     const sorted = period !== "all" && now ? postsInPeriod(list, period, now) : list;
-    if (sort === "trending") sorted.sort((a, b) => trendScore(b) - trendScore(a) || b.createdAt - a.createdAt);
+    if (sort === "trending") {
+      const subscribedTags = new Set(tags);
+      const subscriptions = new Set(followingIds);
+      const ranked = sorted.map((post) => ({
+        post,
+        score: trendScore(post)
+          + (hashtags(`${post.title} ${post.body}`).some((tag) => subscribedTags.has(tag)) ? 6 : 0)
+          + (!post.isAnonymous && subscriptions.has(post.userId) ? 4 : 0),
+      }));
+      ranked.sort((a,b) => b.score-a.score || b.post.createdAt-a.post.createdAt);
+      sorted.splice(0,sorted.length,...ranked.map(({post})=>post));
+    }
     if (sort === "new") sorted.sort((a, b) => b.createdAt - a.createdAt);
     if (sort === "popular") sorted.sort((a, b) => b.likes - a.likes || b.createdAt - a.createdAt);
     if (sort === "discussed") sorted.sort((a, b) => b.comments.length - a.comments.length);
     if (sort === "trending" && period === "all" && tab === "all" && sorted.length > 1) {
       const offset = rotation % sorted.length;
-      return [...sorted.slice(offset), ...sorted.slice(0, offset)];
+      const rotated = [...sorted.slice(offset), ...sorted.slice(0, offset)];
+      const publishedBy = new Map<number,number>();
+      for (const post of availablePosts) {
+        if (!post.isAnonymous) publishedBy.set(post.userId,(publishedBy.get(post.userId) ?? 0)+1);
+      }
+      const fresh = [...rotated].sort((a,b) => b.createdAt-a.createdAt).find((post) =>
+        !post.isAnonymous && publishedBy.get(post.userId) === 1);
+      if (fresh && rotated.indexOf(fresh) >= 4) {
+        rotated.splice(rotated.indexOf(fresh),1);
+        rotated.splice(3,0,fresh);
+      }
+      return rotated;
     }
     return sorted;
-  }, [availablePosts, tab, sort, followingIds, now, period, rotation]);
+  }, [availablePosts, tab, sort, followingIds, tags, now, period, rotation]);
 
   useEffect(() => {
     const sentinel = loadMoreRef.current;

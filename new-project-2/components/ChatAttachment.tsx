@@ -1,29 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { loadMediaFile, type FileAttachment } from "@/lib/mediaStore";
+import type { FileAttachment } from "@/lib/mediaStore";
+import { socialMediaUrl } from "@/lib/socialMedia";
 
 export default function ChatAttachment({ file }: { file: FileAttachment }) {
-  const [source, setSource] = useState<string | null>();
   const { id, name, mimeType } = file;
-
-  useEffect(() => {
-    let active = true;
-    let url: string | undefined;
-    loadMediaFile(id).then((blob) => {
-      if (!active) return;
-      url = blob ? URL.createObjectURL(blob) : undefined;
-      setSource(url ?? null);
-    }).catch(() => { if (active) setSource(null); });
-    return () => {
-      active = false;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [id]);
-
-  if (!source) {
-    return <span className="block break-all text-xs">{source === null ? `Не удалось открыть «${name}»` : "Загружаем файл…"}</span>;
-  }
+  const source = socialMediaUrl(id);
   const photo = /^image\/(avif|gif|jpeg|png|webp)$/i.test(mimeType);
   return (
     <a href={source} download={name} className="block break-all text-xs underline" aria-label={`Скачать ${name}`}>

@@ -5,6 +5,7 @@ export interface FileAttachment {
   name: string;
   mimeType: string;
   size: number;
+  remote?: boolean;
 }
 
 export interface PostMedia extends FileAttachment {

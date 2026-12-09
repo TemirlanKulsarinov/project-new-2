@@ -1,0 +1,45 @@
+import { NextRequest, NextResponse } from "next/server";
+import { database } from "@/lib/server/accounts";
+import { originAllowed } from "@/lib/server/requests";
+import { SocialError, socialActor } from "@/lib/server/social";
+import { storageRequest } from "@/lib/server/socialStorage";
+
+const max = 25 * 1024 * 1024;
+
+export async function POST(request: NextRequest) {
+  if (!originAllowed(request)) return NextResponse.json({error:"Запрос отклонён."},{status:403});
+  let id: string | undefined;
+  try {
+    const actor = await socialActor(request);
+    const size = Number(request.headers.get("content-length"));
+    if (!size || size > max + 64 * 1024) throw new SocialError("Размер вложения должен быть не более 25 МБ.",413);
+    const form = await request.formData();
+    const file = form.get("file");
+    if (!(file instanceof File) || !file.size || file.size > max) throw new SocialError("Добавьте файл размером до 25 МБ.");
+    const name = file.name.slice(0,160);
+    const mimeType = /^[\w.+-]+\/[\w.+-]+$/i.test(file.type) ? file.type : "application/octet-stream";
+    const db = database();
+    const {rows} = await db.query<{id:string}>(`
+      INSERT INTO public.social_media (owner_id,name,mime_type,bytes) VALUES ($1,$2,$3,$4) RETURNING id
+    `,[actor.id,name,mimeType,file.size]);
+    id=rows[0].id;
+    const response = await storageRequest(id,"POST",{body:file,mimeType});
+    if (!response.ok) {
+      console.error("Storage upload:",response.status);
+      throw new SocialError("Хранилище не приняло вложение.",502);
+    }
+    await db.query("UPDATE public.social_media SET ready=true WHERE id=$1",[id]);
+    return NextResponse.json({id,name,mimeType,size:file.size,remote:true},{status:201});
+  } catch (error) {
+    if (id) {
+      const failedId = id;
+      await Promise.allSettled([
+        database().query("DELETE FROM public.social_media WHERE id=$1 AND NOT ready",[failedId]),
+        Promise.resolve().then(()=>storageRequest(failedId,"DELETE")),
+      ]);
+    }
+    if (!(error instanceof SocialError)) console.error("Media API:",error);
+    return NextResponse.json({error:error instanceof SocialError ? error.message : "Не удалось загрузить файл."},
+      {status:error instanceof SocialError ? error.status : 500});
+  }
+}

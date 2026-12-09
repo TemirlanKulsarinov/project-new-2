@@ -17,7 +17,9 @@ export default function NotificationsBell() {
     const post = posts.find((p) => p.id === n.postId);
     const title = post ? `«${post.title}»` : "";
     const from = n.fromUserId ? users[n.fromUserId]?.username : undefined;
-    if (n.type === "reveal") return `Ваш пост ${title} раскрыт: он набрал нужное число лайков.`;
+    if (n.type === "reveal") return `Автор поста ${title} раскрыт.`;
+    if (n.type === "moderation") return n.detail ?? "Модератор рассмотрел жалобу.";
+    if (n.type === "mention") return `@${from ?? "автор"} упомянул вас в комментарии ${title}.`;
     if (n.type === "comment") return `@${from ?? "кто-то"} оставил комментарий к вашему посту ${title}.`;
     const what = n.commentId ? "комментарий в посте" : "пост";
     return `Жалоба на ${what} ${title}${from ? ` от @${from}` : ""}.`;
@@ -27,6 +29,8 @@ export default function NotificationsBell() {
     reveal: "bg-purple-500",
     comment: "bg-sky-500",
     report: "bg-red-500",
+    moderation: "bg-amber-500",
+    mention: "bg-sky-500",
   };
 
   return (
@@ -70,7 +74,7 @@ export default function NotificationsBell() {
                 <button
                   onClick={() => {
                     markNotificationsRead(n.id);
-                    router.push(`/post/${n.postId}`);
+                    if (n.postId !== null) router.push(`/post/${n.postId}${n.type === "report" ? "?review=1" : ""}`);
                     setOpen(false);
                   }}
                   className={`w-full text-left px-4 py-3 flex gap-3 items-start hover:bg-gray-50 dark:hover:bg-neutral-800 transition ${n.read ? "" : "bg-purple-50/60 dark:bg-purple-900/10"}`}

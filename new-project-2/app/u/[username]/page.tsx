@@ -19,7 +19,7 @@ import { plural } from "@/lib/format";
 // Профиль пользователя (адрес /u/имя)
 export default function ProfilePage() {
   const params = useParams<{ username: string }>();
-  const { ready, posts, users, currentUser, isModerator, followerCounts, blockedUserIds, blockedByUserIds } = useContext(AppContext);
+  const { ready, posts, users, currentUser, isModerator, followerCounts, followingCounts, profileDetails, blockedUserIds, blockedByUserIds } = useContext(AppContext);
   const [activeTab, setActiveTab] = useState<"posts" | "comments" | "reposts">("posts");
 
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -27,21 +27,22 @@ export default function ProfilePage() {
   const username = decodeURIComponent(params.username ?? "").toLowerCase();
   const profileUser = Object.values(users).find((u) => u.username.toLowerCase() === username);
   const profileId = profileUser?.id;
+  const details = profileId ? profileDetails[profileId] : undefined;
   const blockedByMe = profileId !== undefined && blockedUserIds.includes(profileId);
   const blockedMe = profileId !== undefined && blockedByUserIds.includes(profileId);
   const conversationBlocked = blockedByMe || blockedMe;
   const hideProfile = conversationBlocked && !isModerator;
 
-  // Чужие анонимные посты видит только модератор
+  // Чужие анонимные посты не появляются в публичном профиле.
   const profilePosts = useMemo(
     () =>
       profileId
         && !hideProfile
         ? posts
-            .filter((p) => p.userId === profileId && (!p.isAnonymous || p.userId === currentUser.id || isModerator))
-            .sort((a, b) => b.createdAt - a.createdAt)
+            .filter((p) => p.userId === profileId && (!p.isAnonymous || p.userId === currentUser.id))
+            .sort((a, b) => Number(b.id === details?.pinnedPostId) - Number(a.id === details?.pinnedPostId) || b.createdAt - a.createdAt)
         : [],
-    [posts, profileId, currentUser.id, isModerator, hideProfile]
+    [posts, profileId, currentUser.id, hideProfile, details?.pinnedPostId]
   );
   const profileComments = useMemo(
     () =>
@@ -89,8 +90,9 @@ export default function ProfilePage() {
       likes: profilePosts.reduce((sum, p) => sum + p.likes, 0),
       comments: profileComments.length,
       followers: followerCounts[profileId] ?? 0,
+      following: followingCounts[profileId] ?? 0,
     };
-  }, [profileId, profilePosts, profileComments, followerCounts]);
+  }, [profileId, profilePosts, profileComments, followerCounts, followingCounts]);
 
   if (!ready) {
     return (
@@ -127,6 +129,10 @@ export default function ProfilePage() {
         ) : <UserActionsMenu userId={profileUser.id} username={profileUser.username} />}
       </BackBar>
 
+      {!hideProfile && details?.coverUrl && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={details.coverUrl} referrerPolicy="no-referrer" alt="" className="h-40 w-full object-cover sm:h-56" />
+      )}
       <div className="p-8 text-center border-b border-gray-200 dark:border-neutral-800">
         <div className="mx-auto mb-4 w-32 h-32">
           <Avatar src={profileUser.image} sizeClass="w-32 h-32" className="border-4 shadow-md" />
@@ -137,6 +143,10 @@ export default function ProfilePage() {
         </h1>
         <p className="text-lg font-semibold text-purple-600 dark:text-purple-400 mb-2">@{profileUser.username}</p>
         {profileUser.role === "moderator" && <ModeratorBadge className="mb-4" />}
+        {!hideProfile && details?.linkUrl && <a href={details.linkUrl} target="_blank" rel="noopener noreferrer"
+          className="mb-2 block break-all text-sm font-semibold text-purple-700 hover:underline dark:text-purple-300">
+          {details.linkUrl}
+        </a>}
         {!hideProfile && (
           <div className="bg-gray-50 dark:bg-neutral-900 p-4 rounded-xl text-sm text-gray-700 dark:text-gray-300 max-w-md mx-auto shadow-inner border border-gray-200 dark:border-neutral-800 whitespace-pre-wrap">
             {profileUser.bio || "Пока ничего не рассказал о себе."}
@@ -161,7 +171,7 @@ export default function ProfilePage() {
           </div>
         ) : null}
 
-        {!hideProfile && <div className="mt-6 flex justify-center gap-8">
+        {!hideProfile && <div className="mt-6 flex flex-wrap justify-center gap-4 sm:gap-8">
           <button type="button" onClick={() => {
             setActiveTab("posts");
             tabsRef.current?.scrollIntoView({ block: "start" });
@@ -175,6 +185,7 @@ export default function ProfilePage() {
             { value: stats.likes, label: plural(stats.likes, ["лайк", "лайка", "лайков"]) },
             { value: stats.comments, label: plural(stats.comments, ["комментарий", "комментария", "комментариев"]) },
             { value: stats.followers, label: plural(stats.followers, ["подписчик", "подписчика", "подписчиков"]) },
+            { value: stats.following, label: plural(stats.following, ["подписка", "подписки", "подписок"]) },
           ].map((s) => (
             <div key={s.label}>
               <div className="text-xl font-black text-black dark:text-white">{s.value}</div>
@@ -211,7 +222,14 @@ export default function ProfilePage() {
             {blockedByMe ? "Вы заблокировали этого пользователя. Разблокируйте его в меню профиля, чтобы видеть его публикации." : "Этот пользователь ограничил вам доступ к профилю."}
           </p>
         ) : activeTab === "posts" ? (
-          profilePosts.length ? profilePosts.map((post) => <PostCard key={post.id} post={post} />) : (
+          profilePosts.length ? profilePosts.map((post) => (
+            <React.Fragment key={post.id}>
+              {post.id === details?.pinnedPostId && (
+                <div className="px-5 pt-3 text-xs text-purple-700 dark:text-purple-300">Закреплённый пост</div>
+              )}
+              <PostCard post={post} />
+            </React.Fragment>
+          )) : (
             <p className="py-10 text-center text-sm text-gray-500 dark:text-neutral-500">Пользователь пока не опубликовал постов.</p>
           )
         ) : activeTab === "comments" ? (

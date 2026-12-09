@@ -1,7 +1,7 @@
 "use client";
 import React, { useContext, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { AppContext, POST_EDIT_WINDOW_MS } from "@/context/AppContext";
 import PostRevealEffect, { RevealBadge } from "@/components/PostRevealEffect";
 import Avatar from "@/components/Avatar";
@@ -11,6 +11,8 @@ import LikeButton from "@/components/LikeButton";
 import BookmarkButton from "@/components/BookmarkButton";
 import RepostButton from "@/components/RepostButton";
 import PostMediaGallery from "@/components/PostMediaGallery";
+import PostTags from "@/components/PostTags";
+import RevealSubscription from "@/components/RevealSubscription";
 import TimeAgo from "@/components/TimeAgo";
 import BackBar from "@/components/BackBar";
 import ReportDialog from "@/components/ReportDialog";
@@ -25,12 +27,17 @@ type ReportTarget = { type: "post" } | { type: "comment"; commentId: number } | 
 export default function PostPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const review = useSearchParams().get("review") === "1";
   const {
     ready, posts, users, reveal, currentUser, isModerator, deletePost, addComment, deleteComment,
     reportPost, reportComment, pushToast, blockedUserIds, blockedByUserIds,
   } = useContext(AppContext);
 
   const [commentText, setCommentText] = useState("");
+  const [sendingComment, setSendingComment] = useState(false);
+  const [replyTo, setReplyTo] = useState<number>();
+  const [commentSort, setCommentSort] = useState<"new" | "old" | "discussion">("new");
+  const [collapsed, setCollapsed] = useState<number[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget>(null);
 
@@ -85,6 +92,35 @@ export default function PostPage() {
       (!blockedUserIds.includes(comment.userId) && !blockedByUserIds.includes(comment.userId))
   );
   const isOwn = post.userId === currentUser.id;
+  const isModerating = isModerator && (review || post.deletionRequested || post.reports.length > 0 ||
+    post.comments.some((comment) => comment.reports.length > 0));
+  const commentIds = new Set(visibleComments.map(({id}) => id));
+  const groups = new Map<number | null, typeof visibleComments>();
+  for (const comment of visibleComments) {
+    const parent = comment.parentId && commentIds.has(comment.parentId) ? comment.parentId : null;
+    const siblings = groups.get(parent) ?? [];
+    siblings.push(comment);
+    groups.set(parent,siblings);
+  }
+  for (const siblings of groups.values()) {
+    siblings.sort((a,b) => {
+      if (commentSort === "old") return a.createdAt-b.createdAt;
+      if (commentSort === "discussion") {
+        const difference = (groups.get(b.id)?.length ?? 0) - (groups.get(a.id)?.length ?? 0);
+        if (difference) return difference;
+      }
+      return b.createdAt-a.createdAt;
+    });
+  }
+  const orderedComments: {comment: typeof visibleComments[number]; depth: number}[] = [];
+  const stack = (groups.get(null) ?? []).map((comment) => ({comment,depth:0})).reverse();
+  while (stack.length) {
+    const entry = stack.pop()!;
+    orderedComments.push(entry);
+    if (collapsed.includes(entry.comment.id)) continue;
+    const children = groups.get(entry.comment.id) ?? [];
+    for (let index=children.length-1;index>=0;index--) stack.push({comment:children[index],depth:entry.depth+1});
+  }
   const isAnon = post.isAnonymous;
   const revealStyle = !isAnon && reveal?.postId === post.id ? reveal.style : undefined;
   const canDelete = isOwn || isModerator;
@@ -96,8 +132,10 @@ export default function PostPage() {
   ) : canDelete && (confirmDelete ? (
     <span className="flex items-center gap-1">
       <button
-        onClick={() => {
-          if (deletePost(post.id) === "deleted") router.push("/");
+        onClick={async () => {
+          const reason = isOwn ? undefined : window.prompt("Причина удаления поста")?.trim();
+          if (!isOwn && !reason) return;
+          if (await deletePost(post.id, reason) === "deleted") router.push("/");
           setConfirmDelete(false);
         }}
         className="text-sm font-bold px-3 py-1.5 rounded-lg bg-red-500 text-white"
@@ -113,11 +151,15 @@ export default function PostPage() {
   ));
   const alreadyReported = post.reports.some((r) => r.userId === currentUser.id);
 
-  const submitComment = (e?: React.FormEvent) => {
+  const submitComment = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!commentText.trim()) return;
-    addComment(post.id, commentText);
-    setCommentText("");
+    if (!commentText.trim() || sendingComment) return;
+    setSendingComment(true);
+    if (await addComment(post.id, commentText, replyTo)) {
+      setCommentText("");
+      setReplyTo(undefined);
+    }
+    setSendingComment(false);
   };
 
   const share = async () => {
@@ -168,9 +210,13 @@ export default function PostPage() {
 
         <h1 className="text-xl font-bold text-black dark:text-white mb-1 break-words">{post.title}</h1>
         <p className="text-[15px] text-gray-800 dark:text-gray-200 leading-relaxed whitespace-pre-wrap break-words">{post.body}</p>
+        <PostTags title={post.title} body={post.body} />
         <PostMediaGallery media={post.media} />
 
-        {isAnon && (
+        {isAnon && post.revealAt && <p className="mt-3 text-sm font-semibold text-purple-700 dark:text-purple-300">
+          Автор раскроется {new Date(post.revealAt).toLocaleString("ru-RU")}.
+        </p>}
+        {isAnon && post.revealMode === "likes" && (
           <div className="mt-4">
             <div className="h-1.5 max-w-xs rounded-full bg-purple-100 dark:bg-purple-900/30 overflow-hidden">
               <div
@@ -195,6 +241,7 @@ export default function PostPage() {
           <LikeButton post={post} />
           <BookmarkButton post={post} />
           <RepostButton post={post} />
+          <RevealSubscription post={post} />
           <button
             onClick={share}
             aria-label="Скопировать ссылку"
@@ -211,7 +258,7 @@ export default function PostPage() {
           </span>
 
           <div className="ml-auto flex items-center gap-1 flex-wrap justify-end has-[form]:w-full">
-            {!isOwn && (
+            {!isOwn && !isModerating && (
               <button
                 onClick={() => setReportTarget({ type: "post" })}
                 disabled={alreadyReported}
@@ -226,28 +273,37 @@ export default function PostPage() {
       </div>
 
       {/* Комментарии */}
-      <h2 className="px-5 pt-4 text-lg font-bold text-black dark:text-white">Комментарии</h2>
+      <div className="flex items-center justify-between gap-2 px-5 pt-4">
+        <h2 className="text-lg font-bold">Комментарии</h2>
+        <select aria-label="Сортировка комментариев" value={commentSort}
+          onChange={(event) => setCommentSort(event.target.value as "new" | "old" | "discussion")}
+          className="rounded-lg bg-gray-100 p-2 text-sm dark:bg-neutral-900">
+          <option value="new">Сначала новые</option><option value="old">Сначала старые</option>
+          <option value="discussion">По числу ответов</option>
+        </select>
+      </div>
       <div className="py-2">
         {visibleComments.length === 0 && (
           <p className="text-center text-sm text-gray-500 dark:text-neutral-500 py-8">Комментариев пока нет. Напишите первым.</p>
         )}
-        {visibleComments.map((c) => {
+        {orderedComments.map(({comment: c, depth}) => {
           const cu = users[c.userId];
           const canRemove = c.userId === currentUser.id || isModerator || isOwn;
-          const canReport = c.userId !== currentUser.id;
+          const canReport = !isModerating && c.userId !== currentUser.id;
+          const hasReplies = !!groups.get(c.id)?.length;
           const reported = c.reports.some((r) => r.userId === currentUser.id);
           return (
-            <div key={c.id} className="px-5 py-3 flex gap-3">
-              <Link href={`/u/${cu.username}`} aria-label={`Профиль ${cu.username}`} className="flex-shrink-0">
+            <div key={c.id} id={`comment-${c.id}`} style={{paddingInlineStart: 20 + Math.min(depth, 3) * 16}} className="px-5 py-3 flex gap-3">
+              {cu ? <Link href={`/u/${cu.username}`} aria-label={`Профиль ${cu.username}`} className="flex-shrink-0">
                 <Avatar src={cu.image} sizeClass="w-9 h-9" />
-              </Link>
+              </Link> : <Avatar src="" sizeClass="w-9 h-9" />}
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <Link href={`/u/${cu.username}`} className="text-sm font-bold text-black dark:text-white hover:underline flex items-center gap-1">
+                  {cu ? <Link href={`/u/${cu.username}`} className="text-sm font-bold text-black dark:text-white hover:underline flex items-center gap-1">
                     {cu.username}
                     {cu.verified && <VerifiedBadge className="w-3.5 h-3.5" />}
-                  </Link>
-                  {cu.role === "moderator" && <ModeratorBadge />}
+                  </Link> : <span className="text-sm font-bold">Анонимный автор</span>}
+                  {cu?.role === "moderator" && <ModeratorBadge />}
                   <TimeAgo ts={c.createdAt} className="text-xs text-gray-400 dark:text-neutral-500" />
                   {isModerator && c.reports.length > 0 && (
                     <span className="text-xs font-semibold text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-900/30 px-2 py-0.5 rounded-full border border-red-200 dark:border-red-800/60">
@@ -256,7 +312,13 @@ export default function PostPage() {
                   )}
                 </div>
                 <p className="text-sm text-gray-800 dark:text-gray-200 whitespace-pre-wrap break-words mt-0.5">{c.text}</p>
-                <div className="flex gap-3 mt-1">
+                <div className="flex flex-wrap gap-3 mt-1">
+                  <button type="button" className="text-xs text-purple-600 dark:text-purple-300" onClick={() => setReplyTo(c.id)}>Ответить</button>
+                  {hasReplies && <button type="button" aria-expanded={!collapsed.includes(c.id)}
+                    className="text-xs text-gray-500" onClick={() => setCollapsed((previous) => previous.includes(c.id)
+                      ? previous.filter((id) => id !== c.id) : [...previous, c.id])}>
+                    {collapsed.includes(c.id) ? "Показать ответы" : "Свернуть ответы"}
+                  </button>}
                   {canReport && (
                     <button
                       onClick={() => setReportTarget({ type: "comment", commentId: c.id })}
@@ -268,7 +330,11 @@ export default function PostPage() {
                   )}
                   {canRemove && (
                     <button
-                      onClick={() => deleteComment(post.id, c.id)}
+                      onClick={() => {
+                        const asModerator = isModerator && !isOwn && c.userId !== currentUser.id;
+                        const reason = asModerator ? window.prompt("Причина удаления комментария")?.trim() : undefined;
+                        if (!asModerator || reason) deleteComment(post.id, c.id, reason);
+                      }}
                       className="text-xs text-gray-400 hover:text-red-500 transition-colors"
                     >
                       Удалить
@@ -285,6 +351,10 @@ export default function PostPage() {
       <form onSubmit={submitComment} className="border-t border-gray-100 dark:border-neutral-800 p-4 flex gap-3 items-end">
         <Avatar src={currentUser.image} sizeClass="w-9 h-9" className="mb-1" />
         <div className="flex-1 min-w-0">
+          {replyTo !== undefined && <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+            <a href={`#comment-${replyTo}`}>Ответ на комментарий</a>
+            <button type="button" onClick={() => setReplyTo(undefined)}>Отменить ответ</button>
+          </div>}
           <textarea
             value={commentText}
             onChange={(e) => setCommentText(e.target.value)}
@@ -305,14 +375,14 @@ export default function PostPage() {
         </div>
         <button
           type="submit"
-          disabled={!commentText.trim()}
+          disabled={!commentText.trim() || sendingComment}
           className="mb-5 bg-black dark:bg-white text-white dark:text-black px-5 py-2 rounded-full text-sm font-bold disabled:opacity-40 transition-opacity"
         >
           Отправить
         </button>
       </form>
 
-      {reportTarget && (
+      {reportTarget && !isModerating && (
         <ReportDialog
           title={reportTarget.type === "post" ? "Пожаловаться на пост" : "Пожаловаться на комментарий"}
           onClose={() => setReportTarget(null)}

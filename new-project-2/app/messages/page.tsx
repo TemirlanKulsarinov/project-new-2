@@ -9,6 +9,7 @@ import { cardClass, inputClass } from "@/lib/ui";
 interface Conversation {
   user: User;
   lastMessage: ChatMessage;
+  unread: number;
 }
 
 export default function MessagesPage() {
@@ -16,9 +17,12 @@ export default function MessagesPage() {
   const [query, setQuery] = useState("");
   const conversations = useMemo(() => {
     const latestByUser = new Map<number, ChatMessage>();
+    const unreadByUser = new Map<number,number>();
     messages.forEach((message) => {
       if (message.fromUserId !== currentUser.id && message.toUserId !== currentUser.id) return;
       const userId = message.fromUserId === currentUser.id ? message.toUserId : message.fromUserId;
+      if (message.toUserId === currentUser.id && !message.readAt)
+        unreadByUser.set(userId,(unreadByUser.get(userId) ?? 0) + 1);
       const latest = latestByUser.get(userId);
       if (!latest || message.createdAt > latest.createdAt) latestByUser.set(userId, message);
     });
@@ -26,7 +30,7 @@ export default function MessagesPage() {
     return [...latestByUser.entries()]
       .map(([userId, lastMessage]): Conversation | null => {
         const user = users[userId];
-        return user ? { user, lastMessage } : null;
+        return user ? { user, lastMessage, unread: unreadByUser.get(userId) ?? 0 } : null;
       })
       .filter((conversation): conversation is Conversation => !!conversation)
       .sort((a, b) => b.lastMessage.createdAt - a.lastMessage.createdAt);
@@ -50,7 +54,7 @@ export default function MessagesPage() {
       {!ready ? (
         <div className="py-12 text-center text-sm text-gray-500 dark:text-neutral-400">Загружаем сообщения…</div>
       ) : visible.length ? (
-        visible.map(({ user, lastMessage }) => {
+        visible.map(({ user, lastMessage, unread }) => {
           const blocked = blockedUserIds.includes(user.id) || blockedByUserIds.includes(user.id);
           return (
             <Link
@@ -68,6 +72,8 @@ export default function MessagesPage() {
                   {blocked ? "Переписка ограничена блокировкой" : lastMessage.fromUserId === currentUser.id ? `Вы: ${messagePreview(lastMessage)}` : messagePreview(lastMessage)}
                 </p>
               </div>
+              {unread > 0 && <span aria-label={`${unread} непрочитанных`}
+                className="rounded-full bg-purple-700 px-2 py-0.5 text-xs font-bold text-white">{unread}</span>}
             </Link>
           );
         })

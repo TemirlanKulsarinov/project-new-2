@@ -7,12 +7,12 @@ import { cardClass } from "@/lib/ui";
 
 export default function AccountGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { ready, authStatus, enteringAfterAuth, finishAccountTransition } = useContext(AppContext);
+  const { ready, authStatus, socialStatus, enteringAfterAuth, finishAccountTransition } = useContext(AppContext);
   const isAccountForm = pathname === "/login" || pathname === "/register";
   const destination = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    if (!enteringAfterAuth || isAccountForm || authStatus !== "signed-in" || !ready) return;
+    if (!enteringAfterAuth || isAccountForm || authStatus !== "signed-in" || !ready || socialStatus !== "ready") return;
     const element = destination.current;
     if (!element?.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       finishAccountTransition();
@@ -24,12 +24,15 @@ export default function AccountGate({ children }: { children: ReactNode }) {
     );
     void animation.finished.then(finishAccountTransition, () => {});
     return () => animation.cancel();
-  }, [authStatus, enteringAfterAuth, finishAccountTransition, isAccountForm, ready]);
+  }, [authStatus, enteringAfterAuth, finishAccountTransition, isAccountForm, ready, socialStatus]);
 
   if (isAccountForm) return children;
-  if (authStatus === "signed-in" && ready) return <div ref={destination}>{children}</div>;
-  if (authStatus === "loading" || (authStatus === "signed-in" && !ready)) {
+  if (authStatus === "signed-in" && ready && socialStatus === "ready") return <div ref={destination}>{children}</div>;
+  if (authStatus === "loading" || (authStatus === "signed-in" && (!ready || socialStatus === "loading"))) {
     return <div role="status" className={`${cardClass} p-6`}>Загрузка аккаунта…</div>;
+  }
+  if (authStatus === "signed-in" && socialStatus === "error") {
+    return <div role="alert" className={`${cardClass} p-6`}>Не удалось загрузить данные сайта. Обновите страницу.</div>;
   }
   if (authStatus === "error") {
     return <div role="alert" className={`${cardClass} p-6`}>Не удалось проверить сессию. Обновите страницу.</div>;

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { originAllowed } from "@/lib/server/requests";
 import {
   accountPayload, allowAttempt, database, digest, endSessions, getAccountId,
   hashPassword, MAX_SAVED_SESSIONS, passwordMatches, SAVED_SESSIONS_COOKIE,
@@ -40,12 +41,6 @@ async function keepPrevious(session: Awaited<ReturnType<typeof browserSession>>,
   return savedSessions([token, ...remaining.map((entry) => entry.token)].join("."), nextId);
 }
 
-function originAllowed(request: NextRequest) {
-  const origin = request.headers.get("origin");
-  const site = request.headers.get("sec-fetch-site");
-  if (site === "cross-site" || site === "same-site") return false;
-  return !origin || site === "same-origin" || origin === request.nextUrl.origin;
-}
 
 async function fields(request: NextRequest) {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return null;

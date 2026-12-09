@@ -2,8 +2,10 @@
 import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppContext, DRAFT_KEY } from "@/context/AppContext";
-import { loadDraftMedia, saveDraftMedia, saveMediaFiles } from "@/lib/mediaStore";
+import { loadDraftMedia, saveDraftMedia } from "@/lib/mediaStore";
 import type { PostMedia } from "@/lib/mediaStore";
+import { uploadSocialFiles } from "@/lib/socialMedia";
+import type { RevealMode } from "@/lib/social";
 import BackBar from "@/components/BackBar";
 import { cardClass, inputClass, primaryBtn } from "@/lib/ui";
 
@@ -123,6 +125,8 @@ function PostComposer({ userId }: { userId: number }) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [revealLikes, setRevealLikes] = useState<number>(5);
+  const [revealMode, setRevealMode] = useState<RevealMode>("likes");
+  const [revealMinutes, setRevealMinutes] = useState(60);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [mediaFiles, setMediaFiles] = useState<File[]>([]);
   const [mediaError, setMediaError] = useState("");
@@ -143,9 +147,11 @@ function PostComposer({ userId }: { userId: number }) {
         }
         const raw = localStorage.getItem(textKey);
         if (raw) {
-          const draft = JSON.parse(raw) as { title?: string; body?: string; revealLikes?: number };
+          const draft = JSON.parse(raw) as { title?: string; body?: string; revealLikes?: number; revealMode?: RevealMode; revealMinutes?: number };
           setTitle(draft.title ?? "");
           setBody(draft.body ?? "");
+          if (draft.revealMode === "time" || draft.revealMode === "public") setRevealMode(draft.revealMode);
+          if (typeof draft.revealMinutes === "number") setRevealMinutes(draft.revealMinutes);
           if (typeof draft.revealLikes === "number") setRevealLikes(draft.revealLikes);
         }
       } catch {
@@ -166,14 +172,16 @@ function PostComposer({ userId }: { userId: number }) {
     return () => { active = false; };
   }, [textKey, userId]);
 
-  const saveText = (nextTitle: string, nextBody: string, nextThreshold: number) => {
+  const saveText = (nextTitle: string, nextBody: string, nextThreshold: number, mode = revealMode, minutes = revealMinutes) => {
     setTitle(nextTitle);
     setBody(nextBody);
     setRevealLikes(nextThreshold);
+    setRevealMode(mode);
+    setRevealMinutes(minutes);
     try {
-      if (!nextTitle && !nextBody && nextThreshold === 5) localStorage.removeItem(textKey);
+      if (!nextTitle && !nextBody && nextThreshold === 5 && mode === "likes") localStorage.removeItem(textKey);
       else localStorage.setItem(textKey, JSON.stringify({
-        title: nextTitle, body: nextBody, revealLikes: nextThreshold,
+        title: nextTitle, body: nextBody, revealLikes: nextThreshold, revealMode: mode, revealMinutes: minutes,
       }));
     } catch {
       setDraftError("Не удалось сохранить текст черновика.");
@@ -215,8 +223,11 @@ function PostComposer({ userId }: { userId: number }) {
     setMediaError("");
     try {
       await draftWrites.current;
-      const media: PostMedia[] = await saveMediaFiles(mediaFiles);
-      const id = addPost(title.trim(), body.trim(), likes, media);
+      const media: PostMedia[] = (await uploadSocialFiles(mediaFiles)).map((file) => ({
+        ...file, kind: file.mimeType.split("/")[0] as PostMedia["kind"],
+      }));
+      const id = await addPost(title.trim(), body.trim(), {mode: revealMode, likes, minutes: revealMinutes}, media);
+      if (id === undefined) { setPublishing(false); return; }
       try {
         localStorage.removeItem(textKey);
       } catch {}
@@ -234,7 +245,7 @@ function PostComposer({ userId }: { userId: number }) {
       <form onSubmit={submit} className="p-5 flex flex-col gap-4">
         <fieldset disabled={!draftLoaded || publishing} className="flex min-w-0 flex-col gap-4 disabled:opacity-70">
           <div>
-            <h1 className="text-2xl font-black text-black dark:text-white">Новый анонимный пост</h1>
+            <h1 className="text-2xl font-black text-black dark:text-white">Новый пост</h1>
             <p className="text-sm text-gray-500 dark:text-neutral-400 mt-1">
               Заголовок и текст можно исправить в течение 15 минут после публикации. Черновик и вложения сохраняются на этом устройстве.
             </p>
@@ -285,13 +296,26 @@ function PostComposer({ userId }: { userId: number }) {
           </section>
 
           <div className="bg-purple-50 dark:bg-purple-900/20 p-4 rounded-xl border border-purple-100 dark:border-purple-800/50">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-sm font-semibold text-purple-900 dark:text-purple-300">Лайков для раскрытия</span>
+            <label className="flex flex-wrap items-center justify-between gap-3 text-sm font-semibold">
+              Когда показать автора
+              <select className={inputClass} value={revealMode}
+                onChange={(event) => saveText(title, body, revealLikes, event.target.value as RevealMode)}>
+                <option value="likes">После нужного числа лайков</option>
+                <option value="time">Через заданное время</option>
+                <option value="public">Сразу, без скрытия</option>
+              </select>
+            </label>
+            {revealMode === "likes" && <div className="mt-3">
               <RevealLikesPicker value={revealLikes} onChange={(value) => saveText(title, body, value)} />
-            </div>
-            <p className="text-xs text-purple-800/80 dark:text-purple-300/80 mt-3">
-              Чем больше число, тем дольше вы останетесь анонимным. Свои лайки не считаются.
-            </p>
+              <p className="mt-2 text-xs text-purple-800 dark:text-purple-300">Свои лайки не считаются.</p>
+            </div>}
+            {revealMode === "time" && (
+              <label className="mt-3 flex max-w-xs flex-col gap-1 text-sm">
+                Минут до раскрытия (от 1 до 43 200)
+                <input className={inputClass} type="number" min={1} max={43200} required
+                  value={revealMinutes || ""} onChange={(event) => saveText(title, body, revealLikes, "time", Number(event.target.value))} />
+              </label>
+            )}
           </div>
 
           {draftError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{draftError}</p>}

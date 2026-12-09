@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AppContext, CHAT_REACTIONS, MESSAGE_EDIT_WINDOW_MS, isInConversation, messagePreview, type ChatMessage } from "@/context/AppContext";
 import ChatAttachment from "@/components/ChatAttachment";
-import { deleteMediaFiles, saveChatFiles } from "@/lib/mediaStore";
+import { uploadSocialFiles } from "@/lib/socialMedia";
 import Avatar from "@/components/Avatar";
 import BackBar from "@/components/BackBar";
 import TimeAgo from "@/components/TimeAgo";
@@ -17,7 +17,7 @@ export default function ConversationPage() {
 }
 
 function Conversation({ username }: { username: string }) {
-  const { ready, currentUser, users, messages, blockedUserIds, blockedByUserIds, sendMessage, editMessage, deleteMessage, reactToMessage } = useContext(AppContext);
+  const { ready, currentUser, users, messages, blockedUserIds, blockedByUserIds, sendMessage, editMessage, deleteMessage, reactToMessage, readConversation } = useContext(AppContext);
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [fileError, setFileError] = useState("");
@@ -52,6 +52,12 @@ function Conversation({ username }: { username: string }) {
     const history = historyRef.current;
     if (history && !query) history.scrollTop = history.scrollHeight;
   }, [conversation.length, query]);
+
+  const unread = conversation.filter((message) => message.toUserId === currentUser.id && !message.readAt).at(-1)?.id;
+  const recipientId = recipient?.id;
+  useEffect(() => {
+    if (recipientId && unread) readConversation(recipientId);
+  }, [recipientId, readConversation, unread]);
 
   const actionMessage = conversation.find((message) => message.id === actionId);
   const actionDeadline = actionMessage ? actionMessage.createdAt + MESSAGE_EDIT_WINDOW_MS : 0;
@@ -88,25 +94,23 @@ function Conversation({ username }: { username: string }) {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (sending.current) return;
-    if (editing) {
-      setNow(Date.now());
-      if (editMessage(editing.id, editedText)) setEditing(undefined);
-      return;
-    }
     sending.current = true;
     setPending(true);
     setFileError("");
     try {
-      const attachments = await saveChatFiles(files);
-      if (sendMessage(recipient.id, text, replyTo?.id, attachments)) {
+      if (editing) {
+        setNow(Date.now());
+        if (await editMessage(editing.id, editedText)) setEditing(undefined);
+        return;
+      }
+      const attachments = await uploadSocialFiles(files);
+      if (await sendMessage(recipient.id, text, replyTo?.id, attachments)) {
         setText("");
         setReplyTo(undefined);
         setFiles([]);
-      } else {
-        await deleteMediaFiles(attachments);
       }
-    } catch {
-      setFileError("Не удалось сохранить вложения. Попробуйте ещё раз.");
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : "Не удалось сохранить вложения.");
     } finally {
       sending.current = false;
       setPending(false);
@@ -198,6 +202,7 @@ function Conversation({ username }: { username: string }) {
                   ))}
                   {message.editedAt && <span>Изменено</span>}
                   <TimeAgo ts={message.createdAt} />
+                  {message.fromUserId === currentUser.id && <span>{message.readAt ? "Прочитано" : "Отправлено"}</span>}
                   {(!blocked || own) && <button type="button" className="rounded px-1 text-base leading-none"
                     aria-label="Действия с сообщением" aria-expanded={actionId === message.id}
                     onClick={() => {

@@ -87,7 +87,7 @@ export async function endSessions(tokens: string[]) {
   await db.query("DELETE FROM public.sessions WHERE token_hash = ANY($1::text[])", [tokens.map(digest)]);
 }
 
-const profileIdOffset = 1_000_000_000;
+export const profileIdOffset = 1_000_000_000;
 const profileFields = `accounts.id + ${profileIdOffset} AS id, username, first_name AS "firstName", last_name AS "lastName", bio, role`;
 
 export async function savedSessions(cookie: string | undefined, activeId?: number) {

@@ -190,7 +190,7 @@ export default function Header() {
                       <button
                         role="menuitem"
                         onClick={() => {
-                          if (window.confirm("Сбросить локальные посты, комментарии и черновики?")) resetData();
+                          if (window.confirm("Очистить черновики и старые данные этого браузера?")) resetData();
                         }}
                         className="w-full text-left px-4 py-2.5 text-xs text-gray-500 dark:text-neutral-500 hover:bg-gray-50 dark:hover:bg-neutral-800 transition"
                       >

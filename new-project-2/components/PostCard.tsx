@@ -10,19 +10,21 @@ import LikeButton from "@/components/LikeButton";
 import BookmarkButton from "@/components/BookmarkButton";
 import RepostButton from "@/components/RepostButton";
 import PostMediaGallery from "@/components/PostMediaGallery";
+import PostTags from "@/components/PostTags";
+import RevealSubscription from "@/components/RevealSubscription";
 import TimeAgo from "@/components/TimeAgo";
 
 const stop = (e: React.MouseEvent) => e.stopPropagation();
 
-export default function PostCard({ post }: { post: Post }) {
+export default function PostCard({ post, review = false }: { post: Post; review?: boolean }) {
   const router = useRouter();
   const { users, currentUser, isModerator, reveal, blockedUserIds, blockedByUserIds } = useContext(AppContext);
   const author = users[post.userId];
   const isAnon = post.isAnonymous;
   const isOwn = post.userId === currentUser.id;
   const progress = Math.min(100, Math.round((post.likes / post.revealLikes) * 100));
-  const postHref = `/post/${post.id}`;
-  const authorHref = `/u/${author.username}`;
+  const postHref = `/post/${post.id}${review ? "?review=1" : ""}`;
+  const authorHref = author ? `/u/${author.username}` : postHref;
 
   const revealStyle = !isAnon && reveal?.postId === post.id ? reveal.style : undefined;
 
@@ -43,7 +45,7 @@ export default function PostCard({ post }: { post: Post }) {
     >
       {revealStyle && <PostRevealEffect style={revealStyle} />}
       <div className="post-reveal-avatar flex-shrink-0 pt-1">
-        {isAnon ? (
+        {isAnon || !author ? (
           <div className="w-11 h-11 rounded-full bg-gray-200 dark:bg-neutral-800 flex items-center justify-center text-gray-500 dark:text-gray-400 font-bold border border-gray-300 dark:border-neutral-700 shadow-inner">
             ?
           </div>
@@ -56,7 +58,7 @@ export default function PostCard({ post }: { post: Post }) {
 
       <div className="flex-grow min-w-0">
         <div className="flex items-center gap-x-2 gap-y-1 flex-wrap mb-1 min-w-0">
-          {isAnon ? (
+          {isAnon || !author ? (
             <span className="font-bold text-[15px] text-gray-500 dark:text-gray-400">Анонимный автор</span>
           ) : (
             <Link
@@ -81,9 +83,10 @@ export default function PostCard({ post }: { post: Post }) {
           {post.body}
         </p>
 
+        <PostTags title={post.title} body={post.body} />
         <PostMediaGallery media={post.media} />
 
-        {isAnon && (
+        {isAnon && post.revealMode === "likes" && (
           <div className="mt-3 max-w-xs" aria-label={`Прогресс раскрытия: ${progress}%`}>
             <div className="h-1.5 rounded-full bg-purple-100 dark:bg-purple-900/30 overflow-hidden">
               <div
@@ -111,8 +114,12 @@ export default function PostCard({ post }: { post: Post }) {
 
           <BookmarkButton post={post} />
           <RepostButton post={post} />
+          <RevealSubscription post={post} />
+          {isAnon && post.revealAt && <span className="text-xs font-semibold text-purple-700 dark:text-purple-300">
+            Раскрытие {new Date(post.revealAt).toLocaleString("ru-RU")}
+          </span>}
 
-          {isAnon && (
+          {isAnon && post.revealMode === "likes" && (
             <span className="text-xs font-semibold text-purple-700 dark:text-purple-400 bg-purple-50 dark:bg-purple-900/30 px-2.5 py-1 rounded-full border border-purple-100 dark:border-purple-800/50">
               До раскрытия: {Math.max(0, post.revealLikes - post.likes)}
             </span>
@@ -124,7 +131,7 @@ export default function PostCard({ post }: { post: Post }) {
             </span>
           )}
 
-          {isAnon && isModerator && !isOwn && (
+          {isAnon && isModerator && !isOwn && author && (
             <Link
               href={authorHref}
               onClick={stop}
