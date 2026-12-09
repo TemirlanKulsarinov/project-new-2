@@ -3,6 +3,7 @@ import React, { useContext } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppContext, Post } from "@/context/AppContext";
+import PostDeleteAction from "@/components/PostDeleteAction";
 import PostRevealEffect from "@/components/PostRevealEffect";
 import Avatar from "@/components/Avatar";
 import VerifiedBadge from "@/components/VerifiedBadge";
@@ -109,6 +110,7 @@ export default function PostCard({ post }: { post: Post }) {
 
           <BookmarkButton post={post} />
           <RepostButton post={post} />
+          {isOwn && <PostDeleteAction post={post} />}
 
           {isAnon && (
             <span className="text-xs font-semibold text-purple-700 dark:text-purple-400 bg-purple-50 dark:bg-purple-900/30 px-2.5 py-1 rounded-full border border-purple-100 dark:border-purple-800/50">
