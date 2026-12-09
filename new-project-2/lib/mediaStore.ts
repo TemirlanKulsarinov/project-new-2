@@ -13,7 +13,7 @@ export interface PostMedia extends FileAttachment {
 
 const DATABASE_NAME = "secretspace-media";
 const STORE_NAME = "attachments";
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 
 const isIndexedDbAvailable = (): boolean => typeof indexedDB !== "undefined";
 
@@ -24,15 +24,23 @@ function openDatabase(): Promise<IDBDatabase> {
 
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = ({ oldVersion }) => {
       if (!request.result.objectStoreNames.contains(STORE_NAME)) {
         request.result.createObjectStore(STORE_NAME);
+      } else if (oldVersion === 1) {
+        request.transaction?.objectStore(STORE_NAME).clear();
       }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Не удалось открыть хранилище медиа."));
     request.onblocked = () => reject(new Error("Хранилище медиа занято другой вкладкой."));
   });
+}
+
+export async function prepareMediaStorage(): Promise<void> {
+  if (!isIndexedDbAvailable()) return;
+  const database = await openDatabase();
+  database.close();
 }
 
 interface TransactionMessages {

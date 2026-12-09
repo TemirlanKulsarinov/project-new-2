@@ -10,7 +10,7 @@ import React, {
   useRef,
   ReactNode,
 } from "react";
-import { clearMediaFiles, deleteMediaFiles } from "@/lib/mediaStore";
+import { clearMediaFiles, deleteMediaFiles, prepareMediaStorage } from "@/lib/mediaStore";
 import type { PostMedia } from "@/lib/mediaStore";
 
 /* ------------------------------ Типы ------------------------------ */
@@ -194,8 +194,8 @@ interface AppContextType {
 export const AppContext = createContext<AppContextType>({} as AppContextType);
 
 // Ключи localStorage. Всё состояние сайта лежит в STORAGE_KEY, остальное это настройки интерфейса.
-export const STORAGE_KEY = "secretspace-v4";
-const OLD_STORAGE_KEY = "secretspace-v3"; // прежняя версия данных, подхватывается автоматически
+export const STORAGE_KEY = "secretspace-v5";
+const LEGACY_STORAGE_KEYS = ["secretspace-v3", "secretspace-v4"];
 const THEME_KEY = "secretspace-theme";
 export const FEED_PREFS_KEY = "secretspace-feed";
 export const DRAFT_KEY = "secretspace-draft";
@@ -265,7 +265,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /* ---------- Загрузка сохранённых данных ---------- */
   const restoreLocalData = useCallback(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(OLD_STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        // Сброс старых публикаций, аккаунтов и черновиков при переходе на чистую базу.
+        Object.keys(localStorage)
+          .filter((key) => key === DRAFT_KEY || key.startsWith(`${DRAFT_KEY}:`))
+          .forEach((key) => localStorage.removeItem(key));
+      }
+      LEGACY_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
       if (raw) {
         const saved = JSON.parse(raw) as SavedState;
 
@@ -411,7 +418,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const restore = window.setTimeout(restoreLocalData, 0);
+    const restore = window.setTimeout(() => {
+      void prepareMediaStorage().catch(() => {}).finally(restoreLocalData);
+    }, 0);
     return () => window.clearTimeout(restore);
   }, [restoreLocalData]);
 
@@ -938,7 +947,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       await clearMediaFiles();
       const keys = Object.keys(localStorage).filter((key) => key.startsWith(`${DRAFT_KEY}:`));
-      [STORAGE_KEY, OLD_STORAGE_KEY, FEED_PREFS_KEY, DRAFT_KEY, INTRO_KEY, ...keys]
+      [STORAGE_KEY, ...LEGACY_STORAGE_KEYS, FEED_PREFS_KEY, DRAFT_KEY, INTRO_KEY, ...keys]
         .forEach((key) => localStorage.removeItem(key));
     } catch {
       pushToast("Не удалось сбросить данные и медиафайлы");
