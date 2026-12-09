@@ -73,7 +73,7 @@ UPDATE public.accounts SET role = 'moderator' WHERE username = 'your_username';
 
 | Ключ | Содержимое |
 |---|---|
-| `secretspace-v4` | демо-публикации и взаимодействия (пока остаются в браузере) |
+| `secretspace-v4` | публикации и взаимодействия (пока остаются в браузере) |
 | `secretspace-media` (IndexedDB) | фото, видео и аудио в черновиках и публикациях |
 | `secretspace-theme` | тема |
 | `secretspace-feed` | вкладка и сортировка ленты |
@@ -81,7 +81,7 @@ UPDATE public.accounts SET role = 'moderator' WHERE username = 'your_username';
 | `secretspace-intro` | скрыта ли подсказка «Как работает» |
 
 Данные прежней версии (`secretspace-v3`) подхватываются автоматически.
-Сбросить всё можно в меню аккаунта: «Сбросить демо-данные».
+Сбросить всё можно в меню аккаунта: «Сбросить локальные данные».
 
 ## Структура
 

@@ -193,7 +193,7 @@ export default function Header() {
                         }}
                         className="w-full text-left px-4 py-2.5 text-xs text-gray-500 dark:text-neutral-500 hover:bg-gray-50 dark:hover:bg-neutral-800 transition"
                       >
-                        Сбросить демо-данные
+                        Сбросить локальные данные
                       </button>
                     </div>
                   </div>

@@ -119,8 +119,6 @@ export const REPORT_REASONS = [
 
 /* ---------------------------- Утилиты ----------------------------- */
 
-const MIN = 60_000;
-const NOW = Date.now();
 let idCounter = 0;
 export const nextId = () => Date.now() * 1000 + (idCounter++ % 1000);
 
@@ -137,150 +135,9 @@ export const avatarFor = (username: string) => {
   return makeAvatar(username, AVATAR_COLORS[hash % AVATAR_COLORS.length]);
 };
 
-/* --------------------------- Начальные данные --------------------------- */
-
-const MOCK_USERS: Record<number, User> = {
-  1: { id: 1, username: "temirlan", firstName: "Темирлан", lastName: "Кулсаринов", image: makeAvatar("temirlan", "e9d5ff"), bio: "Software Engineer / CS Student. Создатель и модератор SecretSpace.", verified: true, role: "moderator" },
-  2: { id: 2, username: "dinmukhammad", firstName: "Динмухаммад", lastName: "Дауренбеков", image: makeAvatar("din", "bfdbfe"), bio: "CEO, визионер.", verified: true },
-  3: { id: 3, username: "aituar", firstName: "Айтуар", lastName: "Байбурин", image: makeAvatar("aituar", "fde68a"), bio: "Веб-дизайнер." },
-  4: { id: 4, username: "aliya.nur", firstName: "Алия", lastName: "Нурланова", image: makeAvatar("aliya", "fbcfe8"), bio: "Контент-мейкер из Астаны. Пишу про бренды и людей за ними.", verified: true },
-  5: { id: 5, username: "ruslan_lens", firstName: "Руслан", lastName: "Ахметов", image: makeAvatar("ruslan", "bbf7d0"), bio: "Фотограф. Ловлю свет на набережной Ишима." },
-  6: { id: 6, username: "aruzhan.ds", firstName: "Аружан", lastName: "Сейтқызы", image: makeAvatar("aruzhan", "c7d2fe"), bio: "Data Scientist. Обучаю модели и иногда сама учусь у них." },
-  7: { id: 7, username: "daniyar.beats", firstName: "Данияр", lastName: "Мусин", image: makeAvatar("daniyar", "fecaca"), bio: "Музыкальный продюсер. Бит важнее слов." },
-  8: { id: 8, username: "madina.ux", firstName: "Мадина", lastName: "Оспанова", image: makeAvatar("madina", "a7f3d0"), bio: "UX-исследователь. Если пользователь запутался, виноват интерфейс." },
-  9: { id: 9, username: "yerlan.startup", firstName: "Ерлан", lastName: "Бекенов", image: makeAvatar("yerlan", "fed7aa"), bio: "Основатель трёх стартапов, два из них уже закрылись. Работаю над четвёртым.", verified: true },
-  10: { id: 10, username: "amina.travel", firstName: "Амина", lastName: "Касымова", image: makeAvatar("amina", "bae6fd"), bio: "Путешественница. 23 страны, ни в одной не нашла лучший плов." },
-};
-
-const rep = (userId: number, reason: string, minsAgo: number): Report => ({
-  userId,
-  reason,
-  createdAt: NOW - minsAgo * MIN,
-});
-
-const cm = (id: number, userId: number, text: string, minsAgo: number, reports: Report[] = []): Comment => ({
-  id,
-  userId,
-  text,
-  createdAt: NOW - minsAgo * MIN,
-  reports,
-});
-
-const post = (
-  id: number,
-  userId: number,
-  title: string,
-  body: string,
-  likes: number,
-  isAnonymous: boolean,
-  revealLikes: number,
-  minsAgo: number,
-  comments: Comment[] = [],
-  reports: Report[] = []
-): Post => ({
-  id, userId, title, body, likes, likedBy: [], isAnonymous, revealLikes,
-  createdAt: NOW - minsAgo * MIN, comments, reports, media: [], repostedBy: [],
-});
-
-const INITIAL_POSTS: Post[] = [
-  post(118, 4, "Про дедлайны", "Сдавать работу за час до дедлайна, это не прокрастинация, а управление ожиданиями заказчика.", 2, true, 6, 12),
-  post(117, 10, "Лучший плов", "После 23 стран вывод такой: лучший плов всё равно делает мама. Но в Самарканде был очень близок.", 27, false, 5, 45, [
-    cm(2008, 9, "Самаркандский плов — это отдельная тема.", 40),
-    cm(2009, 5, "Присоединяюсь.", 30),
-  ]),
-  post(116, 9, "Честно про стартапы", "Из трёх закрытых проектов самый ценный опыт дал самый провальный. Ошибки дорого стоят, зато запоминаются.", 5, true, 7, 95),
-  post(115, 8, "Тест на пятерых", "Пять человек из пяти не нашли кнопку «Купить». Дизайнер сказал, что она очень стильная.", 22, false, 5, 180, [
-    cm(2006, 3, "Кнопка стильная, но невидимая — это тоже дизайн :)", 170),
-  ]),
-  post(114, 7, "Новый трек", "Закончил биты для альбома. Один из треков записан на звуках астанинского метро... которого нет.", 9, true, 12, 300),
-  post(113, 6, "Признание", "Моя модель на 99% точности оказалась просто запомнила тестовую выборку. Привет, утечка данных.", 3, true, 8, 420, [
-    cm(2007, 1, "Классика. Валидацию всегда делаем на отложенной выборке.", 400),
-  ]),
-  post(112, 5, "Золотой час", "Лучший свет в Астане бывает ровно 20 минут перед закатом. Остальное время просто светло.", 31, false, 5, 600, [
-    cm(2004, 10, "Согласна, в Астане закаты особенные.", 580),
-    cm(2005, 4, "Нужен репортаж с набережной!", 570),
-  ]),
-  post(111, 4, "Закулисье съёмок", "Вчера снимали ролик для одного казахстанского бренда. Дубль номер 27, и только тогда получилось.", 18, false, 5, 900),
-  post(110, 1, "Тайный баг", "Кажется, я случайно оставил console.log() в продакшене... Надеюсь, никто не заметит.", 1, true, 5, 1300),
-  post(109, 2, "Мотивация", "Главное не останавливаться. Каждый новый проект делает вас на шаг ближе к senior уровню.", 42, false, 5, 1700, [
-    cm(2010, 9, "Купите мой курс по senior-уровню всего за 49 999 ₸! Пишите в личку.", 1650, [
-      rep(2, "Спам или реклама", 1600),
-      rep(3, "Спам или реклама", 1500),
-    ]),
-  ]),
-  post(108, 3, "Типографика", "Шрифт San Francisco (system-ui) на macOS выглядит просто божественно в этом интерфейсе.", 7, true, 10, 2200),
-  post(107, 1, "Next.js 15", "Кто уже щупал новую версию? Turbopack реально собирает проект за миллисекунды.", 14, false, 5, 2900, [
-    cm(2003, 6, "Turbopack реально быстрый, подтверждаю.", 2800),
-  ]),
-  post(106, 2, "Инсайд с планерки", "Завтра анонсируем новую фичу для портфолио. Конкуренты будут плакать.", 4, true, 10, 3500, [], [
-    rep(3, "Раскрытие личных данных", 3400),
-    rep(6, "Другое", 3300),
-  ]),
-  post(105, 3, "Минимализм", "Профили теперь открываются на весь экран. Никаких модалок, только чистый контент.", 8, false, 5, 4300),
-  post(104, 1, "Анимации фона", "Оцените задний фон, он реагирует на скролл! Писал логику синхронизации около часа.", 2, true, 5, 5200),
-  post(103, 2, "Планы на Q4", "Готовим мобильное приложение на React Native. Скоро покажу первые наброски интерфейса.", 25, false, 10, 6200, [
-    cm(2001, 4, "Жду релиз! Покажешь прототип?", 6000),
-    cm(2002, 5, "Надеюсь, на React Native будет плавно.", 5900),
-  ]),
-  post(102, 3, "Секрет дизайнера", "Я спрятал пасхалку в макете. Попробуйте найти, когда этот пост наберет лайки.", 12, true, 15, 7500),
-  post(101, 1, "Тёмная тема", "Теперь всё работает в дарк моде. И инста-лайки тоже здесь!", 6, false, 5, 9000),
-  post(100, 8, "Тихий час", "Выключила уведомления на вечер и впервые за неделю дочитала книгу до конца.", 2, true, 6, 25),
-  post(99, 4, "Маленькая мастерская", "Сегодня собрали первую версию сайта для локального бренда. Пока просто, зато всё настоящее.", 16, false, 5, 47, [
-    cm(3001, 10, "Покажешь, когда запустите?", 30),
-    cm(3002, 3, "Очень люблю такие проекты.", 22),
-  ]),
-  post(98, 7, "Звук дождя", "Записал дождь по дороге домой и уже час пытаюсь превратить его в нормальный сэмпл.", 4, true, 10, 75),
-  post(97, 5, "Без фильтров", "Вчерашняя прогулка без камеры напомнила, почему я вообще начал фотографировать.", 38, false, 5, 110, [
-    cm(3003, 4, "Иногда лучший кадр остаётся в памяти.", 80),
-  ]),
-  post(96, 6, "Странная ошибка", "Модель идеально работала на моём ноутбуке, пока я не проверил её на других данных.", 3, true, 8, 145),
-  post(95, 10, "Билет в один конец", "Купила билет в Алматы на выходные. План пока состоит из кофе, прогулки и никаких планов.", 54, false, 5, 185, [
-    cm(3004, 5, "Загляни на Кок-Тобе, если будет время.", 140),
-    cm(3005, 2, "Лучший способ провести выходные.", 125),
-  ]),
-  post(94, 9, "Первый провал", "Презентация не прошла, зато после неё я наконец понял, кому наш продукт действительно нужен.", 7, true, 12, 230),
-  post(93, 3, "Пиксель за пикселем", "Перерисовал старый экран приложения. Удивительно, сколько проблем решает нормальный отступ.", 19, false, 5, 280, [
-    cm(3006, 8, "Отступы — тихие герои интерфейса.", 250),
-  ]),
-  post(92, 1, "Неловкий созвон", "Начал демонстрацию экрана и первые две минуты показывал не тот монитор. Зато все познакомились с моими вкладками.", 1, true, 6, 340),
-  post(91, 2, "Короткая прогулка", "Вышел пройтись между встречами, вернулся с новой идеей и без ощущения, что весь день просидел за столом.", 64, false, 5, 410, [
-    cm(3007, 6, "Лучший способ перезагрузить голову.", 360),
-    cm(3008, 9, "Надо тоже поставить прогулки в календарь.", 320),
-  ]),
-  post(90, 8, "Проверка на понятность", "Попросила друга впервые открыть прототип. Он нажал на декоративную иллюстрацию и спросил, почему она не кликается.", 4, true, 9, 490),
-  post(89, 7, "Репетиция", "Сегодня сыграли новый трек вживую впервые. Один переход развалился, но зал всё равно подпевал.", 29, false, 5, 580),
-  post(88, 10, "Список мест", "Составила список мест в городе, куда всё собираюсь сходить. В списке уже 27 пунктов и ни одного свободного дня.", 5, true, 14, 690),
-  post(87, 5, "После заката", "На набережной сегодня было почти пусто. Получились самые спокойные кадры за весь месяц.", 47, false, 5, 810, [
-    cm(3009, 10, "Там особенно красиво после дождя.", 740),
-  ]),
-  post(86, 2, "Совет, который сработал", "Перестал начинать день с почты и наконец закончил задачу, которая лежала в списке две недели.", 2, true, 7, 950),
-  post(85, 4, "Чайная пауза", "Вместо ещё одного созвона собрали команду на чай. За двадцать минут решили больше, чем за час переписки.", 33, false, 5, 1120),
-  post(84, 6, "Цена красивой метрики", "Убрала одну метрику из отчёта, и обсуждение стало вдвое полезнее. Не всё, что можно измерить, важно.", 9, true, 15, 1320, [
-    cm(3010, 1, "Сильная мысль, особенно для продуктовых команд.", 1200),
-  ]),
-  post(83, 9, "План на месяц", "На этот раз в план попали не только дедлайны, но и выходные. Посмотрим, получится ли не передвинуть их.", 72, false, 5, 1560),
-  post(82, 3, "Критика макета", "Попросил честный отзыв и получил ровно его. Немного неприятно, зато теперь понятно, что делать дальше.", 3, true, 8, 1840),
-  post(81, 1, "Три часа на одну кнопку", "Три часа спорили о тексте на кнопке. Победил вариант, который был в первом черновике.", 21, false, 5, 2200, [
-    cm(3011, 8, "Главное, что нашли правильный путь обратно.", 2100),
-    cm(3012, 7, "Знакомая история.", 2050),
-  ]),
-  post(80, 10, "Не тот поезд", "Села не на тот поезд, зато нашла маленькую кофейню, которую теперь буду советовать всем.", 8, true, 12, 2700),
-  post(79, 5, "Туманное утро", "Вышел на съёмку затемно, а город встретил таким туманом, что пришлось менять весь план.", 58, false, 5, 3300),
-  post(78, 6, "Починил не то", "Потратил вечер на оптимизацию медленной функции. Оказалось, тормозил один лишний запрос к базе.", 1, true, 6, 4100),
-  post(77, 7, "Новая демка", "Записал короткую демку на телефон. Качество ужасное, но в ней есть то настроение, которое я искал.", 41, false, 5, 5200, [
-    cm(3013, 3, "Сырая демка часто честнее финальной версии.", 5000),
-  ]),
-  post(76, 8, "Один вопрос на интервью", "Спросили не про самый сильный кейс, а про решение, которое я бы сейчас переделала. Ответ оказался проще.", 4, true, 11, 6800),
-  post(75, 4, "Город просыпается", "Утром прошлась пешком до работы вместо такси. У города совсем другой ритм, когда не смотришь на него из окна.", 83, false, 5, 9100),
-  post(74, 2, "Команда и доверие", "Самая быстрая задача за месяц — та, где все заранее договорились, кто за что отвечает.", 7, true, 15, 12500),
-  post(73, 9, "Письмо себе", "Нашёл заметку годичной давности с планом на этот проект. Почти ничего не совпало, но почему-то это хорошая новость.", 36, false, 5, 18000),
-  post(72, 10, "Потерянный маршрут", "Убрала карту в карман и пошла куда глаза глядят. Нашла парк, про который не знала, хотя живу здесь несколько лет.", 2, true, 9, 25500),
-  post(71, 3, "Старый скетчбук", "Перелистывал старые наброски и нашёл идею, которую тогда счёл слишком простой. Кажется, пора к ней вернуться.", 97, false, 5, 36000, [
-    cm(3014, 4, "Иногда старые идеи просто ждут своего времени.", 34000),
-  ]),
-];
-
-const SAMPLE_POSTS_VERSION = 1;
+// Идентификаторы встроенных профилей в прежних версиях локального хранилища.
+const isDemoUser = (id: number) => Number.isInteger(id) && id >= 1 && id <= 10;
+const guestUser: User = { id: 0, username: "", firstName: "", lastName: "", image: "", bio: "" };
 
 /* ------------------------------ Контекст ------------------------------ */
 
@@ -345,7 +202,6 @@ export const DRAFT_KEY = "secretspace-draft";
 export const INTRO_KEY = "secretspace-intro";
 
 interface SavedState {
-  samplePostsVersion?: number;
   posts?: Partial<Post>[];
   users?: Record<string, Partial<User>>;
   notifications?: AppNotification[];
@@ -368,16 +224,16 @@ const normalizeReports = (value: unknown): Report[] => {
       }
       return null;
     })
-    .filter((r): r is Report => r !== null);
+    .filter((r): r is Report => r !== null && !isDemoUser(r.userId));
 };
 
 type AccountProfile = Omit<User, "image">;
 type AccountPayload = { user: AccountProfile | null; profiles: AccountProfile[]; savedAccounts: AccountProfile[] };
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [posts, setPosts] = useState<Post[]>(INITIAL_POSTS);
-  const [users, setUsers] = useState<Record<number, User>>(MOCK_USERS);
-  const [currentUserId, setCurrentUserId] = useState<number>(1);
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [users, setUsers] = useState<Record<number, User>>({});
+  const [currentUserId, setCurrentUserId] = useState<number>(guestUser.id);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [bookmarks, setBookmarks] = useState<Record<number, number[]>>({});
   const [following, setFollowing] = useState<Record<number, number[]>>({});
@@ -413,19 +269,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (raw) {
         const saved = JSON.parse(raw) as SavedState;
 
-        // Пользователи: роль, аватар и верификация встроенных аккаунтов берутся из кода,
-        // из хранилища только имя, фамилия и био. Созданные аккаунты восстанавливаются целиком.
-        const merged: Record<number, User> = { ...MOCK_USERS };
+        const merged: Record<number, User> = {};
         for (const [key, su] of Object.entries(saved.users ?? {})) {
           const id = Number(key);
-          if (MOCK_USERS[id]) {
-            merged[id] = {
-              ...MOCK_USERS[id],
-              firstName: su.firstName ?? MOCK_USERS[id].firstName,
-              lastName: su.lastName ?? MOCK_USERS[id].lastName,
-              bio: su.bio ?? MOCK_USERS[id].bio,
-            };
-          } else if (su.username && su.firstName && su.lastName) {
+          if (!isDemoUser(id) && su.username && su.firstName && su.lastName) {
             merged[id] = {
               id,
               username: su.username,
@@ -438,6 +285,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         setUsers(merged);
 
+        const restoredPostIds = new Set<number>();
         if (Array.isArray(saved.posts)) {
           const restored = saved.posts
             .filter((p): p is Partial<Post> & { id: number; userId: number } =>
@@ -449,8 +297,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 userId: p.userId,
                 title: p.title ?? "",
                 body: p.body ?? "",
-                likes: p.likes ?? 0,
-                likedBy: Array.isArray(p.likedBy) ? p.likedBy : [],
+                likes: Math.max(0, (p.likes ?? 0) - (Array.isArray(p.likedBy) ? p.likedBy.filter(isDemoUser).length : 0)),
+                likedBy: Array.isArray(p.likedBy) ? p.likedBy.filter((id) => !isDemoUser(id)) : [],
                 isAnonymous: p.isAnonymous ?? true,
                 revealLikes: p.revealLikes ?? 5,
                 createdAt: typeof p.createdAt === "number" ? p.createdAt : Date.now(),
@@ -476,17 +324,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
                   : [],
               })
             );
-          if ((saved.samplePostsVersion ?? 0) < SAMPLE_POSTS_VERSION) {
-            const restoredIds = new Set(restored.map((p) => p.id));
-            restored.push(...INITIAL_POSTS.filter((p) => p.id <= 100 && !restoredIds.has(p.id)));
-          }
+          restored.forEach(({ id }) => restoredPostIds.add(id));
           setPosts(restored);
         }
-        if (Array.isArray(saved.notifications)) setNotifications(saved.notifications);
+        if (Array.isArray(saved.notifications)) {
+          setNotifications(saved.notifications.filter((item) =>
+            restoredPostIds.has(item.postId) && !isDemoUser(item.userId) &&
+            (item.fromUserId === undefined || !isDemoUser(item.fromUserId))
+          ));
+        }
         if (saved.bookmarks && typeof saved.bookmarks === "object") {
           const b: Record<number, number[]> = {};
           for (const [key, list] of Object.entries(saved.bookmarks)) {
-            if (Array.isArray(list)) b[Number(key)] = list.filter((x): x is number => typeof x === "number");
+            if (!isDemoUser(Number(key)) && Array.isArray(list)) b[Number(key)] = list.filter((id) => restoredPostIds.has(id));
           }
           setBookmarks(b);
         }
@@ -572,7 +422,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
-          samplePostsVersion: SAMPLE_POSTS_VERSION,
           posts,
           users,
           notifications,
@@ -606,7 +455,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /* ---------- Текущий пользователь ---------- */
-  const currentUser = users[currentUserId] ?? users[1];
+  const currentUser = users[currentUserId] ?? guestUser;
   const isModerator = authStatus === "signed-in" && currentUser.role === "moderator";
 
   /* ---------- Тосты и уведомления ---------- */
@@ -1084,7 +933,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [isModerator, pushToast]
   );
 
-  /* ---------- Сброс демо-данных ---------- */
+  /* ---------- Сброс локальных данных ---------- */
   const resetData = useCallback(async () => {
     try {
       await clearMediaFiles();
@@ -1095,7 +944,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       pushToast("Не удалось сбросить данные и медиафайлы");
       return;
     }
-    // Перезагрузка заново загружает демо-данные из исходного состояния.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign("/");
   }, [pushToast]);

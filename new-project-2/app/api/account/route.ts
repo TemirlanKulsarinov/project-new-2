@@ -6,11 +6,6 @@ import {
 } from "@/lib/server/accounts";
 
 
-const demoUsernames = new Set([
-  "temirlan", "dinmukhammad", "aituar", "aliya.nur", "ruslan_lens",
-  "aruzhan.ds", "daniyar.beats", "madina.ux", "yerlan.startup", "amina.travel",
-]);
-
 function reply(data: unknown, status = 200) {
   return NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
 }
@@ -111,9 +106,6 @@ export async function POST(request: NextRequest) {
   const profile = profileFields(body);
   if (body.action === "register" && (!profile || !usernamePattern.test(username))) {
     return reply({ error: "Укажите имя, фамилию и логин из 3–20 символов: латиница, цифры, точка или подчёркивание." }, 400);
-  }
-  if (body.action === "register" && demoUsernames.has(username)) {
-    return reply({ error: "Имя пользователя уже используется." }, 409);
   }
   if (!await allowAttempt("auth:total", 300)) {
     return reply({ error: "Слишком много попыток. Повторите через 15 минут." }, 429);
