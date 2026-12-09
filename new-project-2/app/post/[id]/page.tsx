@@ -3,7 +3,7 @@ import React, { useContext, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { AppContext, POST_EDIT_WINDOW_MS } from "@/context/AppContext";
-import PostRevealEffect from "@/components/PostRevealEffect";
+import PostRevealEffect, { RevealBadge } from "@/components/PostRevealEffect";
 import Avatar from "@/components/Avatar";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import ModeratorBadge from "@/components/ModeratorBadge";
@@ -145,13 +145,14 @@ export default function PostPage() {
             </Link>
           )}
           <div className="min-w-0">
-            <div className="font-bold text-black dark:text-white flex items-center gap-1">
+            <div className="font-bold text-black dark:text-white flex items-center gap-1 flex-wrap">
               {isAnon ? (
                 <span className="text-gray-500 dark:text-gray-400">Анонимный автор</span>
               ) : (
                 <Link href={`/u/${author.username}`} className="hover:underline">{author.username}</Link>
               )}
               {!isAnon && author.verified && <VerifiedBadge />}
+              {justRevealed && <RevealBadge />}
             </div>
             <TimeAgo ts={post.createdAt} className="text-xs text-gray-500 dark:text-neutral-400" />
           </div>

@@ -3,7 +3,7 @@ import React, { useContext } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppContext, Post } from "@/context/AppContext";
-import PostRevealEffect from "@/components/PostRevealEffect";
+import PostRevealEffect, { RevealBadge } from "@/components/PostRevealEffect";
 import Avatar from "@/components/Avatar";
 import VerifiedBadge from "@/components/VerifiedBadge";
 import LikeButton from "@/components/LikeButton";
@@ -54,7 +54,7 @@ export default function PostCard({ post }: { post: Post }) {
       </div>
 
       <div className="flex-grow min-w-0">
-        <div className="flex items-center gap-2 mb-1 min-w-0">
+        <div className="flex items-center gap-x-2 gap-y-1 flex-wrap mb-1 min-w-0">
           {isAnon ? (
             <span className="font-bold text-[15px] text-gray-500 dark:text-gray-400">Анонимный автор</span>
           ) : (
@@ -67,6 +67,7 @@ export default function PostCard({ post }: { post: Post }) {
               {author.verified && <VerifiedBadge className="w-3.5 h-3.5" />}
             </Link>
           )}
+          {justRevealed && <RevealBadge />}
           <TimeAgo ts={post.createdAt} className="text-sm text-gray-400 dark:text-neutral-500 truncate" />
         </div>
 
