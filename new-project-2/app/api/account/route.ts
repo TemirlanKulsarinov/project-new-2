@@ -123,24 +123,24 @@ export async function POST(request: NextRequest) {
   const maxAccountsError = "В этом браузере уже сохранено 12 аккаунтов. Выйдите из одного аккаунта, чтобы освободить место.";
   if (body.action === "register" && session.saved.length >= MAX_SAVED_SESSIONS) return reply({ error: maxAccountsError }, 409);
 
-  const db = await database();
+  const db = database();
   let id: number;
   if (body.action === "register" && profile) {
     if (!await allowAttempt(`auth:${digest(email)}`, 10)) return reply({ error: "Слишком много попыток. Повторите через 15 минут." }, 429);
     const hash = await hashPassword(password);
-    const result = await db.execute({ sql: `
-      INSERT INTO accounts (email, username, first_name, last_name, bio, password_hash)
-      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id
-    `, args: [email, username, profile.firstName, profile.lastName, profile.bio, hash] });
+    const result = await db.query(`
+      INSERT INTO public.accounts (email, username, first_name, last_name, bio, password_hash)
+      VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING id
+    `, [email, username, profile.firstName, profile.lastName, profile.bio, hash]);
     const inserted = result.rows[0];
     if (!inserted) return reply({ error: "Email или имя пользователя уже используется." }, 409);
     id = Number(inserted.id);
   } else {
-    const result = await db.execute({
-      sql: byUsername ? "SELECT id, email, password_hash FROM accounts WHERE username = ?"
-        : "SELECT id, email, password_hash FROM accounts WHERE email = ?",
-      args: [byUsername ? usernameLogin : identifier],
-    });
+    const result = await db.query(
+      byUsername ? "SELECT id, email, password_hash FROM public.accounts WHERE username = $1"
+        : "SELECT id, email, password_hash FROM public.accounts WHERE email = $1",
+      [byUsername ? usernameLogin : identifier],
+    );
     const account = result.rows[0];
     const attemptKey = account ? String(account.email) : byUsername ? usernameLogin : identifier;
     if (!await allowAttempt(`auth:${digest(attemptKey)}`, 10)) return reply({ error: "Слишком много попыток. Повторите через 15 минут." }, 429);
@@ -164,11 +164,11 @@ export async function PATCH(request: NextRequest) {
   const body = await fields(request);
   const profile = body && profileFields(body);
   if (!profile) return reply({ error: "Проверьте имя, фамилию и описание." }, 400);
-  const db = await database();
-  await db.execute({
-    sql: "UPDATE accounts SET first_name = ?, last_name = ?, bio = ? WHERE id = ?",
-    args: [profile.firstName, profile.lastName, profile.bio, id],
-  });
+  const db = database();
+  await db.query(
+    "UPDATE public.accounts SET first_name = $1, last_name = $2, bio = $3 WHERE id = $4",
+    [profile.firstName, profile.lastName, profile.bio, id],
+  );
   return reply(await accountPayload(id, saved));
 }
 
