@@ -177,7 +177,7 @@ const RibbonBackground = memo(function RibbonBackground({ revealedPostId, autopl
 });
 
 export default function Background() {
-  const { revealedPostId } = useContext(AppContext);
+  const { reveal } = useContext(AppContext);
   const pathname = usePathname();
-  return <RibbonBackground revealedPostId={revealedPostId} autoplay={pathname === "/login" || pathname === "/register"} />;
+  return <RibbonBackground revealedPostId={reveal?.postId ?? null} autoplay={pathname === "/login" || pathname === "/register"} />;
 }

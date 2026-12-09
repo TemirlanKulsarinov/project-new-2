@@ -16,7 +16,7 @@ const stop = (e: React.MouseEvent) => e.stopPropagation();
 
 export default function PostCard({ post }: { post: Post }) {
   const router = useRouter();
-  const { users, currentUser, isModerator, revealedPostId, blockedUserIds, blockedByUserIds } = useContext(AppContext);
+  const { users, currentUser, isModerator, reveal, blockedUserIds, blockedByUserIds } = useContext(AppContext);
   const author = users[post.userId];
   const isAnon = post.isAnonymous;
   const isOwn = post.userId === currentUser.id;
@@ -24,7 +24,7 @@ export default function PostCard({ post }: { post: Post }) {
   const postHref = `/post/${post.id}`;
   const authorHref = `/u/${author.username}`;
 
-  const justRevealed = !isAnon && revealedPostId === post.id;
+  const revealStyle = !isAnon && reveal?.postId === post.id ? reveal.style : undefined;
 
   if (
     !isModerator &&
@@ -33,14 +33,15 @@ export default function PostCard({ post }: { post: Post }) {
 
   return (
     <article
+      data-reveal-style={revealStyle}
       tabIndex={0}
       onClick={() => router.push(postHref)}
       onKeyDown={(e) => {
         if (e.key === "Enter" && e.target === e.currentTarget) router.push(postHref);
       }}
-      className={`p-5 cursor-pointer flex gap-4 transition-colors border-b border-gray-200 dark:border-neutral-800 hover:bg-gray-50 dark:hover:bg-neutral-900/50 focus-visible:bg-gray-50 dark:focus-visible:bg-neutral-900/50 outline-none bg-white dark:bg-black ${justRevealed ? "post-reveal-active" : ""}`}
+      className={`p-5 cursor-pointer flex gap-4 transition-colors border-b border-gray-200 dark:border-neutral-800 hover:bg-gray-50 dark:hover:bg-neutral-900/50 focus-visible:bg-gray-50 dark:focus-visible:bg-neutral-900/50 outline-none bg-white dark:bg-black ${revealStyle ? "post-reveal-active" : ""}`}
     >
-      {justRevealed && <PostRevealEffect />}
+      {revealStyle && <PostRevealEffect style={revealStyle} />}
       <div className="post-reveal-avatar flex-shrink-0 pt-1">
         {isAnon ? (
           <div className="w-11 h-11 rounded-full bg-gray-200 dark:bg-neutral-800 flex items-center justify-center text-gray-500 dark:text-gray-400 font-bold border border-gray-300 dark:border-neutral-700 shadow-inner">
@@ -67,7 +68,7 @@ export default function PostCard({ post }: { post: Post }) {
               {author.verified && <VerifiedBadge className="w-3.5 h-3.5" />}
             </Link>
           )}
-          {justRevealed && <RevealBadge />}
+          {revealStyle && <RevealBadge />}
           <TimeAgo ts={post.createdAt} className="text-sm text-gray-400 dark:text-neutral-500 truncate" />
         </div>
 

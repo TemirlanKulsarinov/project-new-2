@@ -40,6 +40,10 @@ export interface Comment {
   reports: Report[];
 }
 
+const REVEAL_STYLES = ["prism", "sunburst", "comet"] as const;
+const REVEAL_STYLE_KEY = "secretspace-reveal-style";
+export type RevealStyle = typeof REVEAL_STYLES[number];
+
 export const POST_EDIT_WINDOW_MS = 15 * 60 * 1000;
 
 export interface Post {
@@ -171,7 +175,7 @@ interface AppContextType {
   deletePost: (id: number) => "deleted" | "requested" | undefined;
   rejectPostDeletion: (id: number) => void;
   toggleLike: (postId: number) => void;
-  revealedPostId: number | null;
+  reveal: { postId: number; style: RevealStyle } | null;
   toggleRepost: (postId: number) => void;
   toggleBookmark: (postId: number) => void;
   toggleFollow: (userId: number) => void;
@@ -250,12 +254,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const finishAccountTransition = useCallback(() => setEnteringAfterAuth(false), []);
   const accountRequest = useRef<AbortController | null>(null);
   const [savedAccounts, setSavedAccounts] = useState<AccountProfile[]>([]);
-  const [revealedPostId, setRevealedPostId] = useState<number | null>(null);
+  const [reveal, setReveal] = useState<AppContextType["reveal"]>(null);
+  const nextRevealStyle = useRef(0);
   useEffect(() => {
-    if (revealedPostId === null) return;
-    const timer = window.setTimeout(() => setRevealedPostId(null), 2400);
+    if (reveal === null) return;
+    const timer = window.setTimeout(() => setReveal(null), 2400);
     return () => window.clearTimeout(timer);
-  }, [revealedPostId]);
+  }, [reveal]);
   const [ready, setReady] = useState(false);
 
   // Актуальные значения для действий, у которых есть побочные эффекты
@@ -271,6 +276,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /* ---------- Загрузка сохранённых данных ---------- */
   const restoreLocalData = useCallback(() => {
     try {
+      const savedStyle = localStorage.getItem(REVEAL_STYLE_KEY);
+      const savedIndex = REVEAL_STYLES.findIndex((style) => style === savedStyle);
+      nextRevealStyle.current = Math.max(savedIndex, 0);
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) {
         // Сброс старых публикаций, аккаунтов и черновиков при переходе на чистую базу.
@@ -667,7 +675,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       if (reveals) {
         addNotification({ userId: target.userId, type: "reveal", postId });
-        setRevealedPostId(postId);
+        const index = nextRevealStyle.current;
+        setReveal({ postId, style: REVEAL_STYLES[index] });
+        nextRevealStyle.current = (index + 1) % REVEAL_STYLES.length;
+        try {
+          localStorage.setItem(REVEAL_STYLE_KEY, REVEAL_STYLES[nextRevealStyle.current]);
+        } catch {
+          // Чередуем эффекты в текущей вкладке, даже если хранилище недоступно.
+        }
       }
     },
     [currentUserId, addNotification]
@@ -976,7 +991,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       blockedUserIds, blockedByUserIds, messages, accountReports,
       notifications: myNotifications, unreadCount, toasts,
       authStatus, savedAccounts, signOut, acceptAccount, enteringAfterAuth, finishAccountTransition, toggleTheme, updateUser,
-      addPost, editPost, deletePost, rejectPostDeletion, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
+      addPost, editPost, deletePost, rejectPostDeletion, toggleLike, reveal, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage, editMessage, deleteMessage, reactToMessage,
       addComment, deleteComment,
       reportPost, reportComment, dismissReports, dismissCommentReports,
@@ -987,7 +1002,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       blockedUserIds, blockedByUserIds, messages, accountReports,
       myNotifications, unreadCount, toasts,
       authStatus, savedAccounts, signOut, acceptAccount, enteringAfterAuth, finishAccountTransition, toggleTheme, updateUser,
-      addPost, editPost, deletePost, rejectPostDeletion, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
+      addPost, editPost, deletePost, rejectPostDeletion, toggleLike, reveal, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage, editMessage, deleteMessage, reactToMessage,
       addComment, deleteComment,
       reportPost, reportComment, dismissReports, dismissCommentReports,

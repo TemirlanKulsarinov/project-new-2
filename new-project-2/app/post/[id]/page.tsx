@@ -26,7 +26,7 @@ export default function PostPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const {
-    ready, posts, users, revealedPostId, currentUser, isModerator, deletePost, addComment, deleteComment,
+    ready, posts, users, reveal, currentUser, isModerator, deletePost, addComment, deleteComment,
     reportPost, reportComment, pushToast, blockedUserIds, blockedByUserIds,
   } = useContext(AppContext);
 
@@ -86,7 +86,7 @@ export default function PostPage() {
   );
   const isOwn = post.userId === currentUser.id;
   const isAnon = post.isAnonymous;
-  const justRevealed = !isAnon && revealedPostId === post.id;
+  const revealStyle = !isAnon && reveal?.postId === post.id ? reveal.style : undefined;
   const canDelete = isOwn || isModerator;
   const needsApproval = isOwn && elapsedSinceCreation === post.createdAt;
   const deleteAction = isOwn && post.deletionRequested ? (
@@ -133,8 +133,8 @@ export default function PostPage() {
     <div className={cardClass}>
       <BackBar />
 
-      <div className={`p-5 border-b border-gray-200 dark:border-neutral-800 ${justRevealed ? "post-reveal-active" : ""}`}>
-        {justRevealed && <PostRevealEffect />}
+      <div data-reveal-style={revealStyle} className={`p-5 border-b border-gray-200 dark:border-neutral-800 ${revealStyle ? "post-reveal-active" : ""}`}>
+        {revealStyle && <PostRevealEffect style={revealStyle} />}
         {/* Автор */}
         <div className="flex items-center gap-3 mb-4">
           {isAnon ? (
@@ -152,7 +152,7 @@ export default function PostPage() {
                 <Link href={`/u/${author.username}`} className="hover:underline">{author.username}</Link>
               )}
               {!isAnon && author.verified && <VerifiedBadge />}
-              {justRevealed && <RevealBadge />}
+              {revealStyle && <RevealBadge />}
             </div>
             <TimeAgo ts={post.createdAt} className="text-xs text-gray-500 dark:text-neutral-400" />
           </div>

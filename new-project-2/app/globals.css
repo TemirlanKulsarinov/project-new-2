@@ -155,9 +155,24 @@ body {
 }
 
 .post-reveal-active {
+  --reveal-primary: #ec99f4;
+  --reveal-secondary: #81dff6;
+  --reveal-halo: #ffe6a6;
   position: relative;
   isolation: isolate;
   animation: post-reveal-frame 2.4s ease-out both;
+}
+
+[data-reveal-style="sunburst"] {
+  --reveal-primary: #ffc257;
+  --reveal-secondary: #ff9568;
+  --reveal-halo: #fff0b4;
+}
+
+[data-reveal-style="comet"] {
+  --reveal-primary: #85d9ff;
+  --reveal-secondary: #aaa6ff;
+  --reveal-halo: #d4ffff;
 }
 
 .post-reveal-avatar { display: inline-block; }
@@ -168,7 +183,7 @@ body {
 .post-reveal-badge {
   flex-shrink: 0;
   padding: .14rem .48rem;
-  border: 1px solid #c285f183;
+  border: 1px solid color-mix(in srgb, var(--reveal-primary), #562961 25%);
   border-radius: 999px;
   background: linear-gradient(110deg, #fff1cd, #f6dbff 58%, #dff9ff);
   color: #552266;
@@ -224,12 +239,12 @@ body {
   width: 3.3rem;
   height: 3.3rem;
   border-radius: 50%;
-  border: 2px solid #ffe6a6;
-  box-shadow: 0 0 .9rem #e789ff, inset 0 0 .5rem #7ce8ff;
+  border: 2px solid var(--reveal-halo);
+  box-shadow: 0 0 .9rem var(--reveal-primary), inset 0 0 .5rem var(--reveal-secondary);
   animation: post-reveal-ring 1.25s ease-out both;
 }
 
-.post-reveal-ring-echo { animation-delay: .19s; border-color: #8ce9ff; }
+.post-reveal-ring-echo { animation-delay: .19s; border-color: var(--reveal-secondary); }
 
 .post-reveal-effects i {
   position: absolute;
@@ -246,15 +261,71 @@ body {
 .post-reveal-effects i:nth-of-type(3n) { border-radius: 50%; }
 .post-reveal-effects i:nth-of-type(4n) { width: .23rem; height: .23rem; }
 
+[data-reveal-style="sunburst"] .post-reveal-wash {
+  background:
+    radial-gradient(ellipse at 8% 0%, #ffdc78b0, transparent 59%),
+    radial-gradient(ellipse at 54% 100%, #ff9d4f61, transparent 72%);
+}
+
+[data-reveal-style="sunburst"] .post-reveal-rays {
+  background: repeating-conic-gradient(#fff8cdce 0deg 4deg, #ffb54d88 8deg, transparent 13deg 36deg);
+  animation-name: post-sunburst;
+}
+
+[data-reveal-style="sunburst"] .post-reveal-ring {
+  border-width: 3px;
+}
+
+[data-reveal-style="comet"] .post-reveal-wash {
+  background: linear-gradient(110deg, transparent 20%, #b1d2ff2e 34%, #71eaff7a 48%, #a397ff76 56%, transparent 75%);
+  animation: post-comet-sweep 1.8s cubic-bezier(.16,.65,.35,1) both;
+}
+
+[data-reveal-style="comet"] .post-reveal-rays {
+  background: radial-gradient(ellipse at center, #b6f6ffcf, #8299f35b 28%, transparent 61%);
+  animation-name: post-comet-flare;
+}
+
+[data-reveal-style="comet"] .post-reveal-effects i {
+  width: .85rem;
+  height: .2rem;
+  border-radius: 999px;
+  animation-name: post-comet-trail;
+}
+
+@keyframes post-sunburst {
+  0% { opacity: 0; transform: scale(.45) rotate(-9deg); }
+  26% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.42) rotate(4deg); }
+}
+
+@keyframes post-comet-sweep {
+  0% { opacity: 0; transform: translateX(-54%); }
+  27% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(60%); }
+}
+
+@keyframes post-comet-flare {
+  0% { opacity: 0; transform: scale(.45); }
+  19% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.6, .85); }
+}
+
+@keyframes post-comet-trail {
+  0% { opacity: 0; transform: translate(0, 0) rotate(-17deg) scaleX(.55); }
+  27% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(-17deg) scaleX(.35); }
+}
+
 @keyframes post-reveal-frame {
-  19% { box-shadow: inset 0 0 0 2px #ec99f4, inset 0 0 32px #b076ff4d; }
-  52% { box-shadow: inset 0 0 0 1px #81dff6a6, inset 0 0 18px #80dafa2b; }
+  19% { box-shadow: inset 0 0 0 2px var(--reveal-primary), inset 0 0 32px color-mix(in srgb, var(--reveal-primary) 32%, transparent); }
+  52% { box-shadow: inset 0 0 0 1px var(--reveal-secondary), inset 0 0 18px color-mix(in srgb, var(--reveal-secondary) 25%, transparent); }
   100% { box-shadow: inset 0 0 0 0 transparent; }
 }
 
 @keyframes post-avatar-unlock {
   0% { transform: scale(.78); }
-  42% { transform: scale(1.16); filter: drop-shadow(0 0 9px #f992ff); }
+  42% { transform: scale(1.16); filter: drop-shadow(0 0 9px var(--reveal-primary)); }
   100% { transform: scale(1); }
 }
 
@@ -290,7 +361,7 @@ body {
   .winter-lights-idle, .winter-lights-celebrate, .post-reveal-active,
   .post-reveal-active .post-reveal-avatar, .post-reveal-badge { animation: none; }
   .post-reveal-effects { display: none; }
-  .post-reveal-active { box-shadow: inset 0 0 0 2px #c285f1; }
+  .post-reveal-active { box-shadow: inset 0 0 0 2px var(--reveal-primary); }
 }
 
 /* Стеклянная навигация */
