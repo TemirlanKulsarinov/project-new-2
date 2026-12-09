@@ -1,15 +1,33 @@
 "use client";
 
-import { useContext, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useRef, type ReactNode } from "react";
 import { redirect, usePathname } from "next/navigation";
 import { AppContext } from "@/context/AppContext";
 import { cardClass } from "@/lib/ui";
 
 export default function AccountGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { ready, authStatus } = useContext(AppContext);
-  if (pathname === "/login" || pathname === "/register") return children;
-  if (authStatus === "signed-in" && ready) return children;
+  const { ready, authStatus, enteringAfterAuth, finishAccountTransition } = useContext(AppContext);
+  const isAccountForm = pathname === "/login" || pathname === "/register";
+  const destination = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!enteringAfterAuth || isAccountForm || authStatus !== "signed-in" || !ready) return;
+    const element = destination.current;
+    if (!element?.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      finishAccountTransition();
+      return;
+    }
+    const animation = element.animate(
+      [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }],
+      { duration: 360, easing: "cubic-bezier(.2, .75, .25, 1)" },
+    );
+    void animation.finished.then(finishAccountTransition, () => {});
+    return () => animation.cancel();
+  }, [authStatus, enteringAfterAuth, finishAccountTransition, isAccountForm, ready]);
+
+  if (isAccountForm) return children;
+  if (authStatus === "signed-in" && ready) return <div ref={destination}>{children}</div>;
   if (authStatus === "loading" || (authStatus === "signed-in" && !ready)) {
     return <div role="status" className={`${cardClass} p-6`}>Загрузка аккаунта…</div>;
   }

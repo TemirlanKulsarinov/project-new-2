@@ -149,6 +149,9 @@ interface AppContextType {
   savedAccounts: AccountProfile[];
   authStatus: "loading" | "guest" | "signed-in" | "error";
   signOut: () => Promise<void>;
+  acceptAccount: (account: AccountPayload) => void;
+  enteringAfterAuth: boolean;
+  finishAccountTransition: () => void;
   isModerator: boolean;
   theme: "light" | "dark";
   savedIds: number[]; // сохранённые посты текущего пользователя (новые первыми)
@@ -243,6 +246,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [authStatus, setAuthStatus] = useState<AppContextType["authStatus"]>("loading");
+  const [enteringAfterAuth, setEnteringAfterAuth] = useState(false);
+  const finishAccountTransition = useCallback(() => setEnteringAfterAuth(false), []);
+  const accountRequest = useRef<AbortController | null>(null);
   const [savedAccounts, setSavedAccounts] = useState<AccountProfile[]>([]);
   const [revealedPostId, setRevealedPostId] = useState<number | null>(null);
   useEffect(() => {
@@ -512,9 +518,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAuthStatus("signed-in");
   }, []);
 
+  const acceptAccount = useCallback((account: AccountPayload) => {
+    accountRequest.current?.abort();
+    applyAccount(account);
+    setEnteringAfterAuth(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }, [applyAccount]);
+
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || authStatus !== "loading") return;
     const controller = new AbortController();
+    accountRequest.current = controller;
     fetch("/api/account", { signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("Account unavailable");
@@ -525,7 +538,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!controller.signal.aborted) setAuthStatus("error");
       });
     return () => controller.abort();
-  }, [applyAccount, ready]);
+  }, [applyAccount, authStatus, ready]);
 
   const signingOut = useRef(false);
   const signOut = useCallback(async () => {
@@ -962,7 +975,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready, posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts,
       blockedUserIds, blockedByUserIds, messages, accountReports,
       notifications: myNotifications, unreadCount, toasts,
-      authStatus, savedAccounts, signOut, toggleTheme, updateUser,
+      authStatus, savedAccounts, signOut, acceptAccount, enteringAfterAuth, finishAccountTransition, toggleTheme, updateUser,
       addPost, editPost, deletePost, rejectPostDeletion, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage, editMessage, deleteMessage, reactToMessage,
       addComment, deleteComment,
@@ -973,7 +986,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready, posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts,
       blockedUserIds, blockedByUserIds, messages, accountReports,
       myNotifications, unreadCount, toasts,
-      authStatus, savedAccounts, signOut, toggleTheme, updateUser,
+      authStatus, savedAccounts, signOut, acceptAccount, enteringAfterAuth, finishAccountTransition, toggleTheme, updateUser,
       addPost, editPost, deletePost, rejectPostDeletion, toggleLike, revealedPostId, toggleRepost, toggleBookmark, toggleFollow,
       blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage, editMessage, deleteMessage, reactToMessage,
       addComment, deleteComment,

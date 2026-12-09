@@ -1,10 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useContext, useRef, useState, type FormEvent } from "react";
+import { AppContext } from "@/context/AppContext";
 import { cardClass, inputClass, labelClass, primaryBtn } from "@/lib/ui";
 
 export default function AccountForm({ registering = false }: { registering?: boolean }) {
+  const router = useRouter();
+  const { acceptAccount } = useContext(AppContext);
+  const card = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
@@ -20,6 +25,13 @@ export default function AccountForm({ registering = false }: { registering?: boo
     setPending(true);
     setError("");
     try {
+      const next = new URLSearchParams(window.location.search).get("next");
+      const destination = next && next.startsWith("/") && !next.startsWith("//")
+        ? new URL(next, window.location.origin) : new URL("/", window.location.origin);
+      const href = destination.origin === window.location.origin
+        ? destination.pathname + destination.search + destination.hash : "/";
+      const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      router.prefetch(href);
       const response = await fetch("/api/account", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -28,21 +40,27 @@ export default function AccountForm({ registering = false }: { registering?: boo
       if (!response.ok) {
         const { error: message } = await response.json();
         setError(message ?? "Не удалось продолжить.");
+        setPending(false);
         return;
       }
-      const next = new URLSearchParams(window.location.search).get("next");
-      const destination = next && next.startsWith("/") && !next.startsWith("//")
-        ? new URL(next, window.location.origin) : new URL("/", window.location.origin);
-      window.location.assign(destination.origin === window.location.origin ? destination.href : "/");
+      const account = await response.json();
+      if (!motion.matches && card.current?.animate) {
+        const animation = card.current.animate(
+          [{ opacity: 1 }, { opacity: 0.12 }],
+          { duration: 180, easing: "ease-in", fill: "forwards" },
+        );
+        await animation.finished.catch(() => {});
+      }
+      acceptAccount(account);
+      router.replace(href);
     } catch {
       setError("Сервер недоступен. Попробуйте ещё раз.");
-    } finally {
       setPending(false);
     }
   };
 
   return (
-    <div className={cardClass}>
+    <div ref={card} className={cardClass}>
       <form onSubmit={submit} className="mx-auto flex max-w-md flex-col gap-4 p-6">
         <h1 className="text-2xl font-black">{registering ? "Создать аккаунт" : "Войти в SecretSpace"}</h1>
         {registering && (

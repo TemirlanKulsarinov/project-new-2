@@ -58,6 +58,8 @@ const RibbonBackground = memo(function RibbonBackground({ revealedPostId, autopl
   const artwork = useRef<HTMLDivElement>(null);
   const textPaths = useRef<(SVGTextPathElement | null)[]>([]);
   const textSamples = useRef<(SVGTextElement | null)[]>([]);
+  const autoplayEnabled = useRef(autoplay);
+  const requestFrame = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const layer = artwork.current;
@@ -68,6 +70,7 @@ const RibbonBackground = memo(function RibbonBackground({ revealedPostId, autopl
     let current = scrollPosition();
     let periods: number[] = [];
     let travel = 0;
+    let velocity = autoplayEnabled.current && !motion.matches ? 0.034 : 0;
     let previousTime: number | undefined;
 
     const render = () => {
@@ -90,31 +93,44 @@ const RibbonBackground = memo(function RibbonBackground({ revealedPostId, autopl
 
     const update = (time: number) => {
       frame = 0;
+      const delta = previousTime === undefined ? 1000 / 60 : Math.min(time - previousTime, 40);
       const target = scrollPosition();
       const distance = target - current;
-      current = motion.matches || Math.abs(distance) < 0.5 ? target : current + distance * 0.15;
-      const running = autoplay && !motion.matches;
-      if (running && previousTime !== undefined) travel += Math.min(time - previousTime, 40) * 0.065;
-      previousTime = running ? time : undefined;
-      if (motion.matches) travel = 0;
+      current = motion.matches || Math.abs(distance) < 0.35
+        ? target : current + distance * (1 - Math.exp(-delta / 145));
+
+      const targetVelocity = autoplayEnabled.current && !motion.matches ? 0.034 : 0;
+      velocity = motion.matches || Math.abs(velocity - targetVelocity) < 0.0002
+        ? targetVelocity : velocity + (targetVelocity - velocity) * (1 - Math.exp(-delta / 220));
+      travel += velocity * delta;
       render();
-      if (running || current !== target) frame = requestAnimationFrame(update);
+
+      const moving = velocity !== 0 || current !== target;
+      previousTime = moving ? time : undefined;
+      if (moving) frame = requestAnimationFrame(update);
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
 
+    requestFrame.current = onScroll;
     measure();
-    if (autoplay && !motion.matches) onScroll();
+    if (autoplayEnabled.current && !motion.matches) onScroll();
     void document.fonts?.ready.then(measure);
     window.addEventListener("scroll", onScroll, { passive: true });
     motion.addEventListener("change", onScroll);
     return () => {
       active = false;
+      requestFrame.current = null;
       window.removeEventListener("scroll", onScroll);
       motion.removeEventListener("change", onScroll);
       cancelAnimationFrame(frame);
     };
+  }, []);
+
+  useEffect(() => {
+    autoplayEnabled.current = autoplay;
+    requestFrame.current?.();
   }, [autoplay]);
 
   return (
