@@ -1,8 +1,8 @@
 "use client";
-import React, { useContext, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { AppContext } from "@/context/AppContext";
+import { AppContext, POST_EDIT_WINDOW_MS } from "@/context/AppContext";
 import PostRevealEffect from "@/components/PostRevealEffect";
 import Avatar from "@/components/Avatar";
 import VerifiedBadge from "@/components/VerifiedBadge";
@@ -14,7 +14,6 @@ import PostMediaGallery from "@/components/PostMediaGallery";
 import TimeAgo from "@/components/TimeAgo";
 import BackBar from "@/components/BackBar";
 import ReportDialog from "@/components/ReportDialog";
-import PostDeleteAction from "@/components/PostDeleteAction";
 import PostEditor from "@/components/PostEditor";
 import PostSkeleton from "@/components/PostSkeleton";
 import { cardClass, inputClass, ghostBtn } from "@/lib/ui";
@@ -27,14 +26,24 @@ export default function PostPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const {
-    ready, posts, users, revealedPostId, currentUser, isModerator, addComment, deleteComment,
+    ready, posts, users, revealedPostId, currentUser, isModerator, deletePost, addComment, deleteComment,
     reportPost, reportComment, pushToast, blockedUserIds, blockedByUserIds,
   } = useContext(AppContext);
 
   const [commentText, setCommentText] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget>(null);
 
   const post = posts.find((item) => String(item.id) === params.id);
+  const createdAt = post?.createdAt;
+  const [elapsedSinceCreation, setElapsedSinceCreation] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (createdAt === undefined) return;
+    const remaining = Math.max(0, createdAt + POST_EDIT_WINDOW_MS - Date.now());
+    const timer = window.setTimeout(() => setElapsedSinceCreation(createdAt), remaining);
+    return () => window.clearTimeout(timer);
+  }, [createdAt]);
 
   if (!ready) {
     return (
@@ -78,7 +87,30 @@ export default function PostPage() {
   const isOwn = post.userId === currentUser.id;
   const isAnon = post.isAnonymous;
   const justRevealed = !isAnon && revealedPostId === post.id;
-  const deleteAction = <PostDeleteAction key={post.id} post={post} onDeleted={() => router.push("/")} />;
+  const canDelete = isOwn || isModerator;
+  const needsApproval = isOwn && elapsedSinceCreation === post.createdAt;
+  const deleteAction = isOwn && post.deletionRequested ? (
+    <span role="status" className="px-3 py-1.5 text-sm text-gray-500 dark:text-neutral-400">
+      Запрос на удаление на рассмотрении
+    </span>
+  ) : canDelete && (confirmDelete ? (
+    <span className="flex items-center gap-1">
+      <button
+        onClick={() => {
+          if (deletePost(post.id) === "deleted") router.push("/");
+          setConfirmDelete(false);
+        }}
+        className="text-sm font-bold px-3 py-1.5 rounded-lg bg-red-500 text-white"
+      >
+        {needsApproval ? "Отправить запрос" : "Да, удалить"}
+      </button>
+      <button onClick={() => setConfirmDelete(false)} className={ghostBtn}>Отмена</button>
+    </span>
+  ) : (
+    <button onClick={() => setConfirmDelete(true)} className="text-sm font-semibold px-3 py-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20">
+      {needsApproval ? "Запросить удаление" : isOwn ? "Удалить" : "Удалить как модератор"}
+    </button>
+  ));
   const alreadyReported = post.reports.some((r) => r.userId === currentUser.id);
 
   const submitComment = (e?: React.FormEvent) => {
@@ -279,7 +311,7 @@ export default function PostPage() {
         </button>
       </form>
 
-      {reportTarget && (reportTarget.type !== "post" || !isOwn) && (
+      {reportTarget && (
         <ReportDialog
           title={reportTarget.type === "post" ? "Пожаловаться на пост" : "Пожаловаться на комментарий"}
           onClose={() => setReportTarget(null)}

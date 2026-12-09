@@ -307,7 +307,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
                       .filter((c) => !!merged[c.userId])
                       .map((c) => ({ ...c, reports: normalizeReports((c as Partial<Comment>).reports) }))
                   : [],
-                reports: normalizeReports(p.reports).filter((report) => report.userId !== p.userId),
+                reports: normalizeReports(p.reports),
                 deletionRequested: p.deletionRequested === true,
                 media: Array.isArray(p.media)
                   ? p.media.filter((item): item is PostMedia =>
