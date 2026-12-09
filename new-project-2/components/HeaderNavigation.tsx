@@ -6,7 +6,6 @@ const navigation = [
   { href: "/search", label: "Поиск", icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 4 4" },
   { href: "/following", label: "Подписки", icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M20 8v6m-3-3h6" },
   { href: "/messages", label: "Сообщения", icon: "M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 21l1.8-5.4a8.5 8.5 0 1 1 16.2-4.1Z" },
-  { href: "/saved", label: "Сохранённое", icon: "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" },
 ];
 
 // Стили навигации загружаются вместе с разметкой, включая обновления Next.js в режиме разработки.
@@ -18,7 +17,7 @@ const navigationStyles = `
   display: flex;
   flex-wrap: nowrap;
   min-width: 0;
-  width: 12rem;
+  width: 10rem;
   padding: var(--nav-padding);
   overflow: hidden;
   border-radius: 999px;
@@ -79,7 +78,7 @@ const navigationStyles = `
 .header-navigation-label { display: none; }
 
 @media (min-width: 768px) {
-  .header-navigation { width: 37rem; }
+  .header-navigation { width: 30rem; }
   .header-navigation-label { display: inline; }
 }
 `;

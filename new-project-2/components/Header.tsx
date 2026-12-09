@@ -150,6 +150,7 @@ export default function Header() {
 
                     {[
                       { href: `/u/${currentUser.username}`, label: "Мой профиль" },
+                      { href: "/saved", label: "Сохранённое" },
                       { href: "/settings", label: "Настройки профиля" },
                     ].map((item) => (
                       <Link
