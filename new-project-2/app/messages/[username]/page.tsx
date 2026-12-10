@@ -75,7 +75,7 @@ function Conversation({ username }: { username: string }) {
   }, [actionDeadline, editDeadline, now]);
 
   useEffect(() => {
-    if (searchOpen) searchRef.current?.focus();
+    if (searchOpen) searchRef.current?.focus({ preventScroll: true });
   }, [searchOpen]);
 
   if (!ready) {
@@ -155,16 +155,20 @@ function Conversation({ username }: { username: string }) {
         </button>
       </div>
 
-      <div id="conversation-search" hidden={!searchOpen} className="px-4 pt-3">
-        <input ref={searchRef} type="search" value={query} onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            setSearchOpen(false);
-            setQuery("");
-            searchToggleRef.current?.focus();
-          }}
-          aria-label="Поиск в переписке" placeholder="Поиск в переписке" className={`${inputClass} text-sm`} />
+      <div id="conversation-search" inert={!searchOpen} data-open={searchOpen} className="chat-disclosure">
+        <div className="chat-disclosure-inner">
+          <div className="px-4 pt-3">
+            <input ref={searchRef} type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape") return;
+                event.preventDefault();
+                setSearchOpen(false);
+                setQuery("");
+                searchToggleRef.current?.focus();
+              }}
+              aria-label="Поиск в переписке" placeholder="Поиск в переписке" className={`${inputClass} text-sm`} />
+          </div>
+        </div>
       </div>
       <div ref={historyRef} className="flex max-h-[60vh] min-h-[35vh] flex-col gap-3 overflow-y-auto p-5">
         {conversation.length === 0 && (
@@ -204,41 +208,43 @@ function Conversation({ username }: { username: string }) {
                   <TimeAgo ts={message.createdAt} />
                   {message.fromUserId === currentUser.id && <span>{message.readAt ? "Прочитано" : "Отправлено"}</span>}
                   {(!blocked || own) && <button type="button" className="rounded px-1 text-base leading-none"
-                    aria-label="Действия с сообщением" aria-expanded={actionId === message.id}
+                    aria-label="Действия с сообщением" aria-expanded={actionId === message.id} aria-controls={`message-actions-${message.id}`}
                     onClick={() => {
                       setNow(Date.now());
                       setActionId(actionId === message.id ? undefined : message.id);
                     }}>⋯</button>}
                 </div>
-                {actionId === message.id && (
-                  <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-current/25 pt-2 text-xs">
-                    {!blocked && <>
-                      <button type="button" onClick={() => {
-                        setEditing(undefined); setReplyTo(message); setActionId(undefined); composerRef.current?.focus();
-                      }}>Ответить</button>
-                      {CHAT_REACTIONS.map((reaction) => (
-                        <button key={reaction} type="button" aria-label={`Реакция ${reaction}`}
-                          aria-pressed={message.reactions?.[currentUser.id] === reaction}
-                          onClick={() => reactToMessage(message.id, reaction)}>{reaction}</button>
-                      ))}
-                    </>}
-                    {own && <>
-                      {!blocked && now < actionDeadline && <button type="button" onClick={() => {
-                        const clickedAt = Date.now();
-                        setNow(clickedAt);
-                        if (clickedAt >= actionDeadline) return;
-                        setEditing(message); setEditedText(message.text); setActionId(undefined); composerRef.current?.focus();
-                      }}>Редактировать</button>}
-                      <button type="button" onClick={() => {
-                        if (!window.confirm("Удалить сообщение?")) return;
-                        deleteMessage(message.id);
-                        if (editing?.id === message.id) setEditing(undefined);
-                        if (replyTo?.id === message.id) setReplyTo(undefined);
-                        setActionId(undefined);
-                      }}>Удалить</button>
-                    </>}
+                <div id={`message-actions-${message.id}`} inert={actionId !== message.id} data-open={actionId === message.id} className="chat-disclosure">
+                  <div className="chat-disclosure-inner">
+                    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-current/25 pt-2 text-xs">
+                      {!blocked && <>
+                        <button type="button" onClick={() => {
+                          setEditing(undefined); setReplyTo(message); setActionId(undefined); composerRef.current?.focus();
+                        }}>Ответить</button>
+                        {CHAT_REACTIONS.map((reaction) => (
+                          <button key={reaction} type="button" aria-label={`Реакция ${reaction}`}
+                            aria-pressed={message.reactions?.[currentUser.id] === reaction}
+                            onClick={() => reactToMessage(message.id, reaction)}>{reaction}</button>
+                        ))}
+                      </>}
+                      {own && <>
+                        {!blocked && now < actionDeadline && <button type="button" onClick={() => {
+                          const clickedAt = Date.now();
+                          setNow(clickedAt);
+                          if (clickedAt >= actionDeadline) return;
+                          setEditing(message); setEditedText(message.text); setActionId(undefined); composerRef.current?.focus();
+                        }}>Редактировать</button>}
+                        <button type="button" onClick={() => {
+                          if (!window.confirm("Удалить сообщение?")) return;
+                          deleteMessage(message.id);
+                          if (editing?.id === message.id) setEditing(undefined);
+                          if (replyTo?.id === message.id) setReplyTo(undefined);
+                          setActionId(undefined);
+                        }}>Удалить</button>
+                      </>}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
             </div>
           );
@@ -254,7 +260,7 @@ function Conversation({ username }: { username: string }) {
       ) : (
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3 border-t border-gray-200 p-4 dark:border-neutral-800">
           {(editing || replyTo) && (
-            <div className="flex w-full items-center justify-between gap-3 text-sm">
+            <div className="surface-enter flex w-full items-center justify-between gap-3 text-sm">
               <span className="truncate">{editing ? "Редактирование сообщения" : replyTo && `Ответ: ${messagePreview(replyTo)}`}</span>
               <button type="button" className="font-semibold underline" onClick={() => {
                 if (editing) setEditing(undefined);

@@ -32,7 +32,7 @@ export default function PostTagPicker({ tags, onChange }: { tags: string[]; onCh
           className="break-all rounded-full bg-purple-100 px-3 py-1 text-sm font-semibold text-purple-900 dark:bg-purple-950 dark:text-purple-200"
           onClick={() => onChange(tags.filter((item) => item !== tag))}>{tag} <span aria-hidden="true">×</span></button>)}
       </div>}
-      <div id={panelId} hidden={!open} className="space-y-2 rounded-xl border border-gray-200 p-3 dark:border-neutral-800">
+      <div id={panelId} hidden={!open} className="surface-enter space-y-2 rounded-xl border border-gray-200 p-3 dark:border-neutral-800">
         <input type="search" aria-label="Поиск или создание хэштега" placeholder="Найти или создать хэштег"
           className={inputClass} value={query} onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {

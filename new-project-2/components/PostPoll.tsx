@@ -15,7 +15,7 @@ export default function PostPoll({ post }: { post: Post }) {
       const percent = total ? Math.round(count/total*100) : 0;
       return <button key={index} type="button" aria-pressed={poll.choice===index} onClick={()=>voteOnPoll(post.id,index)}
         className="relative isolate flex w-full items-center justify-between gap-2 overflow-hidden rounded-lg border border-gray-200 p-2 text-left text-sm aria-pressed:border-purple-500 dark:border-neutral-700">
-        <span aria-hidden="true" className="absolute inset-y-0 left-0 -z-10 bg-purple-200 dark:bg-purple-900" style={{width:`${percent}%`}} />
+        <span aria-hidden="true" className="absolute inset-y-0 left-0 -z-10 bg-purple-200 transition-[width] duration-300 ease-in-out motion-reduce:transition-none dark:bg-purple-900" style={{width:`${percent}%`}} />
         <span className="min-w-0 break-words">{option}</span><span className="shrink-0">{percent}%</span>
       </button>;
     })}

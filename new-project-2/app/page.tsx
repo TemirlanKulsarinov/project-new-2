@@ -221,7 +221,7 @@ export default function ExplorePage() {
                 <circle cx="11" cy="12" r="1.75" />
               </svg>
             </summary>
-            <div className="absolute right-0 top-full mt-1 grid w-48 gap-2 rounded-xl border border-gray-200 bg-white p-3 text-left shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
+            <div className="account-menu absolute right-0 top-full mt-1 grid w-48 gap-2 rounded-xl border border-gray-200 bg-white p-3 text-left shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
               <button type="button" className="text-left hover:underline" onClick={async ()=>{
                 if(await setPostHidden(post.id,true)) setUndo({message:"Пост скрыт из ленты",run:()=>setPostHidden(post.id,false)});
               }}>Скрыть пост</button>
