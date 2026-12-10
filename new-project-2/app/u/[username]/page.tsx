@@ -1,5 +1,5 @@
 "use client";
-import React, { useContext, useMemo, useRef, useState } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AppContext } from "@/context/AppContext";
@@ -15,6 +15,21 @@ import UserActionsMenu from "@/components/UserActionsMenu";
 import TimeAgo from "@/components/TimeAgo";
 import { cardClass } from "@/lib/ui";
 import { plural } from "@/lib/format";
+
+function RevealCountdown({ timestamp }: { timestamp: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const minutes = Math.ceil((timestamp - now) / 60_000);
+  const unit = minutes >= 1440 ? "day" : minutes >= 60 ? "hour" : "minute";
+  const value = Math.ceil(minutes / (unit === "day" ? 1440 : unit === "hour" ? 60 : 1));
+  const label = minutes > 0
+    ? `Раскрытие ${new Intl.RelativeTimeFormat("ru-RU").format(value, unit)}`
+    : "Раскрытие ожидается";
+  return <time dateTime={new Date(timestamp).toISOString()} title={new Date(timestamp).toLocaleString("ru-RU")}>{label}</time>;
+}
 
 // Профиль пользователя (адрес /u/имя)
 export default function ProfilePage() {
@@ -248,7 +263,9 @@ export default function ProfilePage() {
               if (historyFilter !== "all" && historyFilter !== status) return null;
               return <div key={post.id} className="flex flex-wrap justify-between gap-2 border-b border-gray-200 py-2 text-sm dark:border-neutral-800">
                 <Link href={`/post/${post.id}`} className="font-semibold hover:underline">{post.title}</Link>
-                <span>{status === "waiting" ? "Ждёт раскрытия" : status === "public" ? "Открыт сразу" :
+                <span>{status === "waiting" ? (post.revealMode === "time" && post.revealAt
+                  ? <RevealCountdown timestamp={post.revealAt} />
+                  : `Лайки ${post.likes} из ${post.revealLikes} · осталось ${Math.max(0,post.revealLikes-post.likes)}`) : status === "public" ? "Открыт сразу" :
                   post.revealedAt ? `Раскрыт ${new Date(post.revealedAt).toLocaleString("ru-RU")}` : "Раскрыт"}</span>
               </div>;
             })}

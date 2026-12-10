@@ -10,13 +10,14 @@ import LikeButton from "@/components/LikeButton";
 import BookmarkButton from "@/components/BookmarkButton";
 import RepostButton from "@/components/RepostButton";
 import PostMediaGallery from "@/components/PostMediaGallery";
+import PostPoll from "@/components/PostPoll";
 import PostTags from "@/components/PostTags";
 import RevealSubscription from "@/components/RevealSubscription";
 import TimeAgo from "@/components/TimeAgo";
 
 const stop = (e: React.MouseEvent) => e.stopPropagation();
 
-export default function PostCard({ post, review = false, showRevealTime = false }: { post: Post; review?: boolean; showRevealTime?: boolean }) {
+export default function PostCard({ post, review = false, showRevealTime = false, feedActions }: { post: Post; review?: boolean; showRevealTime?: boolean; feedActions?: React.ReactNode }) {
   const router = useRouter();
   const { users, currentUser, isModerator, reveal, blockedUserIds, blockedByUserIds } = useContext(AppContext);
   const author = users[post.userId];
@@ -87,6 +88,7 @@ export default function PostCard({ post, review = false, showRevealTime = false 
         </p>
 
         <PostMediaGallery media={post.media} />
+        <PostPoll post={post} />
         <PostTags post={post} />
 
         {isAnon && post.revealMode === "likes" && (
@@ -117,6 +119,7 @@ export default function PostCard({ post, review = false, showRevealTime = false 
 
           <BookmarkButton post={post} />
           <RepostButton post={post} />
+          {feedActions}
           <RevealSubscription post={post} />
           {isAnon && post.revealAt && <span className="text-xs font-semibold text-purple-700 dark:text-purple-300">
             Раскрытие {new Date(post.revealAt).toLocaleString("ru-RU")}

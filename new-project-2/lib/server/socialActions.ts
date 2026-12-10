@@ -5,7 +5,7 @@ import { CHAT_REACTIONS, MESSAGE_EDIT_WINDOW_MS, POST_EDIT_WINDOW_MS, hashtags, 
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 type Input = Record<string, unknown>;
-type PostRow = { id: number; author_id: number; title: string; created_at: Date; reveal_mode: string; reveal_likes: number | null; revealed_at: Date | null; deletion_requested_at: Date | null };
+type PostRow = { id: number; author_id: number; title: string; body: string; poll_options: string[] | null; created_at: Date; reveal_mode: string; reveal_likes: number | null; revealed_at: Date | null; deletion_requested_at: Date | null };
 
 function required(condition: unknown, message = "Проверьте данные запроса.", status = 400): asserts condition {
   if (!condition) throw new SocialError(message, status);
@@ -91,13 +91,22 @@ async function postAction(client: PoolClient, actor: SocialActor, body: Input) {
     required(Array.isArray(submittedTags) && submittedTags.length <= MAX_POST_TAGS, "Добавьте не больше 8 хэштегов.");
     const tags = submittedTags.map((value: unknown) => typeof value === "string" && normalizePostTag(value));
     required(tags.every(Boolean), "Проверьте написание хэштегов.");
+    let question: string | null = null;
+    let options: string[] | null = null;
+    if (body.poll !== undefined) {
+      const poll = body.poll as Input | null;
+      question = clean(poll?.question,120);
+      required(Array.isArray(poll?.options) && poll.options.length >= 2 && poll.options.length <= 5,"Добавьте от 2 до 5 вариантов опроса.");
+      options = poll.options.map((value) => clean(value,80));
+      required(new Set(options.map((option)=>option.toLowerCase())).size === options.length,"Варианты опроса должны отличаться.");
+    }
     const ids = await attachmentIds(client, body.media, actor, true);
     const { rows: [{ id }] } = await client.query<{ id: number }>(`
-      INSERT INTO public.posts (author_id,title,body,reveal_mode,reveal_likes,reveal_at,revealed_at,tags)
-      VALUES ($1,$2,$3,$4,$5,now() + ($6::int * interval '1 minute'), CASE WHEN $4='public' THEN now() END,$7)
+      INSERT INTO public.posts (author_id,title,body,reveal_mode,reveal_likes,reveal_at,revealed_at,tags,poll_question,poll_options)
+      VALUES ($1,$2,$3,$4,$5,now() + ($6::int * interval '1 minute'), CASE WHEN $4='public' THEN now() END,$7,$8,$9)
       RETURNING id
     `, [actor.id, clean(body.title, 80), clean(body.text, 600), mode, mode === "likes" ? integer(settings?.likes, 1, 100) : null,
-      mode === "time" ? integer(settings?.minutes, 1, 30 * 24 * 60) : null, [...new Set(tags)]]);
+      mode === "time" ? integer(settings?.minutes, 1, 30 * 24 * 60) : null, [...new Set(tags)], question, options]);
     if (ids.length) await client.query("UPDATE public.social_media SET post_id=$1 WHERE id=ANY($2::uuid[])", [id, ids]);
     return { id };
   }
@@ -106,6 +115,17 @@ async function postAction(client: PoolClient, actor: SocialActor, body: Input) {
   const owned = post.author_id === actor.id;
   const age = Date.now() - post.created_at.getTime();
   switch (action) {
+    case "votePoll": {
+      required(post.poll_options?.length,"У поста нет опроса.",404);
+      const choice = integer(body.choice,0,post.poll_options.length-1);
+      await client.query(`INSERT INTO public.poll_votes VALUES ($1,$2,$3)
+        ON CONFLICT(post_id,account_id) DO UPDATE SET choice=EXCLUDED.choice`,[post.id,actor.id,choice]);
+      return {};
+    }
+    case "hidePost":
+      if (body.enabled === true) await client.query("INSERT INTO public.hidden_feed_posts VALUES ($1,$2) ON CONFLICT DO NOTHING",[actor.id,post.id]);
+      else await client.query("DELETE FROM public.hidden_feed_posts WHERE account_id=$1 AND post_id=$2",[actor.id,post.id]);
+      return {};
     case "editPost":
       required(owned && age < POST_EDIT_WINDOW_MS, "Срок редактирования истёк.", 403);
       await client.query("UPDATE public.posts SET title=$1,body=$2 WHERE id=$3", [clean(body.title, 80), clean(body.text, 600), post.id]);
@@ -165,8 +185,8 @@ async function postAction(client: PoolClient, actor: SocialActor, body: Input) {
     case "reportPost":
     case "reportComment": {
       const commentId = action === "reportComment" ? integer(body.commentId) : null;
-      const { rows: [comment] } = commentId ? await client.query<{author_id: number}>(
-        "SELECT author_id FROM public.comments WHERE id=$1 AND post_id=$2", [commentId,post.id]) : { rows: [] };
+      const { rows: [comment] } = commentId ? await client.query<{author_id: number; text: string}>(
+        "SELECT author_id,text FROM public.comments WHERE id=$1 AND post_id=$2", [commentId,post.id]) : { rows: [] };
       required(!commentId || comment, "Комментарий не найден.", 404);
       const author = comment?.author_id ?? post.author_id;
       required(author !== actor.id && !await blockBetween(client,actor.id,author), "Жалоба на этот материал недоступна.", 403);
@@ -177,8 +197,11 @@ async function postAction(client: PoolClient, actor: SocialActor, body: Input) {
         `,[post.id]);
         required(!rowCount && !post.deletion_requested_at, "Материал уже на модерации.", 403);
       }
-      const inserted = await client.query("INSERT INTO public.reports (reporter_id,post_id,comment_id,reason) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING",
+      const inserted = await client.query<{id:number}>("INSERT INTO public.reports (reporter_id,post_id,comment_id,reason) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id",
         [actor.id,commentId ? null : post.id,commentId,clean(body.reason,200)]);
+      if (inserted.rows[0]) await client.query(
+        "INSERT INTO public.report_snapshots (id,post_id,comment_id,title,body,reason) VALUES ($1,$2,$3,$4,$5,$6)",
+        [inserted.rows[0].id,post.id,commentId,post.title,comment?.text ?? post.body,clean(body.reason,200)]);
       if (inserted.rowCount) await client.query(`
         INSERT INTO public.notifications (account_id,post_id,comment_id,from_account_id,kind)
         SELECT id,$1,$2,$3,'report' FROM public.accounts WHERE role='moderator' AND id<>$3
@@ -331,7 +354,14 @@ export function socialAction(actor: SocialActor, body: Input) {
           [target,`${restrictionLabels[kind as keyof typeof restrictionLabels]}. Причина: ${reason}`]);
         return {};
       }
-      case "createPost": case "editPost": case "deletePost": case "rejectPostDeletion": case "dismissReports":
+      case "downrankTag": {
+        const tag = typeof body.tag === "string" && normalizePostTag(body.tag);
+        required(tag,"Хэштег недоступен.");
+        if (body.enabled === true) await client.query("INSERT INTO public.deprioritized_tags VALUES ($1,$2) ON CONFLICT DO NOTHING",[actor.id,tag]);
+        else await client.query("DELETE FROM public.deprioritized_tags WHERE account_id=$1 AND tag=$2",[actor.id,tag]);
+        return {};
+      }
+      case "hidePost": case "votePoll": case "createPost": case "editPost": case "deletePost": case "rejectPostDeletion": case "dismissReports":
       case "markPost": case "reportPost": case "reportComment": case "addComment": case "deleteComment": case "dismissCommentReports":
         return postAction(client,actor,body);
       case "sendMessage": case "readConversation": case "deleteMessage": case "editMessage": case "reaction":

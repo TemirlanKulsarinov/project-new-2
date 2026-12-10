@@ -1,6 +1,7 @@
 "use client";
 
 import { useContext, useLayoutEffect, useRef, type ReactNode } from "react";
+import Link from "next/link";
 import { redirect, usePathname } from "next/navigation";
 import { AppContext } from "@/context/AppContext";
 import { cardClass } from "@/lib/ui";
@@ -26,13 +27,15 @@ export default function AccountGate({ children }: { children: ReactNode }) {
     return () => animation.cancel();
   }, [authStatus, enteringAfterAuth, finishAccountTransition, isAccountForm, ready, socialStatus]);
 
-  if (isAccountForm) return children;
+  if (isAccountForm || pathname === "/appeals" && authStatus === "signed-in") return children;
   if (authStatus === "signed-in" && ready && socialStatus === "ready") return <div ref={destination}>{children}</div>;
   if (authStatus === "loading" || (authStatus === "signed-in" && (!ready || socialStatus === "loading"))) {
     return <div role="status" className={`${cardClass} p-6`}>Загрузка аккаунта…</div>;
   }
   if (authStatus === "signed-in" && socialStatus === "error") {
-    return <div role="alert" className={`${cardClass} p-6`}>{socialError || "Не удалось загрузить данные сайта. Обновите страницу."}</div>;
+    return <div role="alert" className={`${cardClass} p-6`}>{socialError || "Не удалось загрузить данные сайта. Обновите страницу."}
+      {socialError && <Link href="/appeals" className="mt-3 block font-semibold underline">Посмотреть ограничение или подать апелляцию</Link>}
+    </div>;
   }
   if (authStatus === "error") {
     return <div role="alert" className={`${cardClass} p-6`}>Не удалось проверить сессию. Обновите страницу.</div>;

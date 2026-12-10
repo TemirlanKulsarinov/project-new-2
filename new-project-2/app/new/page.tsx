@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import { AppContext, DRAFT_KEY } from "@/context/AppContext";
 import { loadDraftMedia, saveDraftMedia } from "@/lib/mediaStore";
 import type { PostMedia } from "@/lib/mediaStore";
-import { uploadSocialFiles } from "@/lib/socialMedia";
-import type { RevealMode } from "@/lib/social";
+import { uploadSocialFile } from "@/lib/socialMedia";
+import type { PollInput, RevealMode } from "@/lib/social";
 import PostTagPicker from "@/components/PostTagPicker";
 import BackBar from "@/components/BackBar";
 import { cardClass, inputClass, primaryBtn } from "@/lib/ui";
@@ -204,6 +204,7 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [tags, setTags] = useState<string[]>([]);
+  const [poll, setPoll] = useState<PollInput | null>(null);
   const [revealLikes, setRevealLikes] = useState<number>(5);
   const [revealMode, setRevealMode] = useState<RevealMode>("likes");
   const [revealMinutes, setRevealMinutes] = useState(60);
@@ -212,9 +213,18 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
   const [mediaError, setMediaError] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [draftError, setDraftError] = useState("");
+  const [uploading,setUploading] = useState(false);
+  const [progress,setProgress] = useState<number[]>([]);
+  const [retryUpload,setRetryUpload] = useState(false);
+  const uploadedFiles = useRef(new WeakMap<File,PostMedia>());
+  const uploadController = useRef<AbortController | null>(null);
   const mediaInput = useRef<HTMLInputElement>(null);
   const draftWrites = useRef(Promise.resolve());
   const textKey = `${DRAFT_KEY}:${draftId}`;
+
+  useEffect(() => {
+    return () => uploadController.current?.abort();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -227,9 +237,10 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
         }
         const raw = localStorage.getItem(textKey);
         if (raw) {
-          const draft = JSON.parse(raw) as { title?: string; body?: string; revealLikes?: number; revealMode?: RevealMode; revealMinutes?: number; tags?: string[] };
+          const draft = JSON.parse(raw) as { title?: string; body?: string; revealLikes?: number; revealMode?: RevealMode; revealMinutes?: number; tags?: string[]; poll?: PollInput };
           setTitle(draft.title ?? "");
           setBody(draft.body ?? "");
+          if (draft.poll && typeof draft.poll.question === "string" && Array.isArray(draft.poll.options)) setPoll(draft.poll);
           if (Array.isArray(draft.tags)) setTags(draft.tags.filter((tag) => typeof tag === "string"));
           if (draft.revealMode === "time" || draft.revealMode === "public") setRevealMode(draft.revealMode);
           if (typeof draft.revealMinutes === "number") setRevealMinutes(draft.revealMinutes);
@@ -253,17 +264,18 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
     return () => { active = false; };
   }, [textKey, draftId]);
 
-  const saveText = (nextTitle: string, nextBody: string, nextThreshold: number, mode = revealMode, minutes = revealMinutes, files = mediaFiles, nextTags = tags) => {
+  const saveText = (nextTitle: string, nextBody: string, nextThreshold: number, mode = revealMode, minutes = revealMinutes, files = mediaFiles, nextTags = tags, nextPoll = poll) => {
     setTitle(nextTitle);
     setBody(nextBody);
     setTags(nextTags);
+    setPoll(nextPoll);
     setRevealLikes(nextThreshold);
     setRevealMode(mode);
     setRevealMinutes(minutes);
     try {
-      if (!nextTitle && !nextBody && nextThreshold === 5 && mode === "likes" && !files.length && !nextTags.length) localStorage.removeItem(textKey);
+      if (!nextTitle && !nextBody && nextThreshold === 5 && mode === "likes" && !files.length && !nextTags.length && !nextPoll) localStorage.removeItem(textKey);
       else localStorage.setItem(textKey, JSON.stringify({
-        title: nextTitle, body: nextBody, revealLikes: nextThreshold, revealMode: mode, revealMinutes: minutes, tags: nextTags, updatedAt: Date.now(),
+        title: nextTitle, body: nextBody, revealLikes: nextThreshold, revealMode: mode, revealMinutes: minutes, tags: nextTags, poll: nextPoll, updatedAt: Date.now(),
       }));
       onDraftChange();
     } catch {
@@ -273,6 +285,8 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
 
   const updateMedia = (files: File[]) => {
     setMediaFiles(files);
+    setProgress([]);
+    setRetryUpload(false);
     draftWrites.current = saveDraftMedia(draftId, files)
       .catch(() => setDraftError("Не удалось сохранить вложения черновика."));
     saveText(title,body,revealLikes,revealMode,revealMinutes,files);
@@ -302,16 +316,31 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const likes = Math.min(100, Math.max(1, Math.floor(revealLikes) || 1));
-    if (!draftLoaded || !title.trim() || !body.trim() || publishing) return;
+    if (!draftLoaded || !title.trim() || !body.trim() || publishing || uploadController.current) return;
+    const controller = new AbortController();
+    uploadController.current = controller;
     setPublishing(true);
     onPublishing(true);
     setMediaError("");
     try {
       await draftWrites.current;
-      const media: PostMedia[] = (await uploadSocialFiles(mediaFiles)).map((file) => ({
-        ...file, kind: file.mimeType.split("/")[0] as PostMedia["kind"],
-      }));
-      const id = await addPost(title.trim(), body.trim(), {mode: revealMode, likes, minutes: revealMinutes}, media, tags);
+      setProgress(mediaFiles.map((file) => uploadedFiles.current.has(file) ? 100 : 0));
+      setUploading(mediaFiles.some((file)=>!uploadedFiles.current.has(file)));
+      const media: PostMedia[] = [];
+      for (const [index,file] of mediaFiles.entries()) {
+        let attachment = uploadedFiles.current.get(file);
+        if (!attachment) {
+          const uploaded = await uploadSocialFile(file,controller.signal,(percent)=>
+            setProgress((previous)=>previous.map((value,i)=>i===index ? percent : value)));
+          attachment = {...uploaded,kind:uploaded.mimeType.split("/")[0] as PostMedia["kind"]};
+          uploadedFiles.current.set(file,attachment);
+          setProgress((previous)=>previous.map((value,i)=>i===index ? 100 : value));
+        }
+        media.push(attachment);
+      }
+      setUploading(false);
+      setRetryUpload(false);
+      const id = await addPost(title.trim(), body.trim(), {mode: revealMode, likes, minutes: revealMinutes}, media, tags, poll ?? undefined);
       if (id === undefined) return;
       try {
         localStorage.removeItem(textKey);
@@ -321,7 +350,10 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
       router.replace(`/post/${id}`);
     } catch (error) {
       setMediaError(error instanceof Error ? error.message : "Не удалось сохранить вложения. Попробуйте ещё раз.");
+      setRetryUpload(mediaFiles.length > 0);
     } finally {
+      uploadController.current = null;
+      setUploading(false);
       setPublishing(false);
       onPublishing(false);
     }
@@ -352,6 +384,28 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
             />
             <div className="text-right text-xs text-gray-400 dark:text-neutral-500 mt-1">{body.length}/600</div>
           </div>
+
+          <section className="space-y-2">
+            <button type="button" className="rounded-full border px-4 py-2 text-sm font-semibold"
+              onClick={()=>saveText(title,body,revealLikes,revealMode,revealMinutes,mediaFiles,tags,poll ? null : {question:"",options:["",""]})}>
+              {poll ? "Убрать опрос" : "Добавить опрос"}
+            </button>
+            {poll && <div className="grid gap-2 rounded-xl border border-gray-200 p-3 dark:border-neutral-800">
+              <input required maxLength={120} aria-label="Вопрос опроса" placeholder="Вопрос опроса" value={poll.question} className={inputClass}
+                onChange={(event)=>saveText(title,body,revealLikes,revealMode,revealMinutes,mediaFiles,tags,{...poll,question:event.target.value})} />
+              {poll.options.map((option,index)=><div key={index} className="flex gap-2">
+                <input required maxLength={80} aria-label={`Вариант ${index+1}`} placeholder={`Вариант ${index+1}`} value={option} className={inputClass}
+                  onChange={(event)=>saveText(title,body,revealLikes,revealMode,revealMinutes,mediaFiles,tags,
+                    {...poll,options:poll.options.map((value,i)=>i===index ? event.target.value : value)})} />
+                {poll.options.length>2 && <button type="button" aria-label={`Убрать вариант ${index+1}`}
+                  onClick={()=>saveText(title,body,revealLikes,revealMode,revealMinutes,mediaFiles,tags,
+                    {...poll,options:poll.options.filter((_,i)=>i!==index)})}>×</button>}
+              </div>)}
+              {poll.options.length<5 && <button type="button" className="text-left text-sm font-semibold underline"
+                onClick={()=>saveText(title,body,revealLikes,revealMode,revealMinutes,mediaFiles,tags,
+                  {...poll,options:[...poll.options,""]})}>Добавить вариант</button>}
+            </div>}
+          </section>
 
           <PostTagPicker tags={tags}
             onChange={(nextTags) => saveText(title, body, revealLikes, revealMode, revealMinutes, mediaFiles, nextTags)} />
@@ -412,10 +466,19 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
           {draftError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{draftError}</p>}
           <div className="flex justify-end pt-1">
             <button type="submit" disabled={!draftLoaded || publishing} className={primaryBtn}>
-              {publishing ? "Сохраняем…" : "Опубликовать"}
+              {publishing ? "Сохраняем…" : retryUpload ? "Повторить загрузку и опубликовать" : "Опубликовать"}
             </button>
           </div>
         </fieldset>
+        {progress.length>0 && <section aria-label="Загрузка вложений" className="space-y-2 rounded-xl border border-gray-200 p-3 dark:border-neutral-800">
+          {mediaFiles.map((file,index)=><label key={index} className="grid gap-1 text-xs">
+            <span className="break-all">{file.name} · {progress[index] ?? 0}%</span>
+            <progress value={progress[index] ?? 0} max={100} className="w-full" />
+          </label>)}
+          {uploading && <button type="button" className="text-sm font-semibold underline" onClick={()=>uploadController.current?.abort()}>
+            Отменить загрузку
+          </button>}
+        </section>}
       </form>
     </div>
   );

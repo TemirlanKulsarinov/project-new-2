@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import React, { useContext, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppContext, type User } from "@/context/AppContext";
@@ -23,6 +24,7 @@ export default function SettingsPage() {
           {{reveal:"Раскрытия авторов",comment:"Комментарии и ответы",mention:"Упоминания",message:"Личные сообщения"}[kind]}
         </label>)}
       </fieldset>}
+      {ready && <Link href="/appeals" className="block p-5 font-semibold underline">Ограничения и апелляции</Link>}
     </div>
   );
 }

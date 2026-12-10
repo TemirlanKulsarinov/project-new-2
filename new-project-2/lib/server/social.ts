@@ -9,12 +9,12 @@ export class SocialError extends Error {
 
 export type SocialActor = { id: number; moderator: boolean };
 
-export async function socialActor(request: NextRequest): Promise<SocialActor> {
+export async function socialActor(request: NextRequest, allowBanned = false): Promise<SocialActor> {
   const id = await getAccountId(request.cookies.get(SESSION_COOKIE)?.value);
   if (id === undefined) throw new SocialError("Войдите в аккаунт.", 401);
   const { rows } = await database().query("SELECT role FROM public.accounts WHERE id = $1", [id]);
   if (!rows.length) throw new SocialError("Войдите в аккаунт.", 401);
-  const ban = await activeRestriction(database(), id, ["ban"]);
+  const ban = !allowBanned && await activeRestriction(database(), id, ["ban"]);
   if (ban) throw new SocialError(`Аккаунт заблокирован${ban.ends_at ? ` до ${ban.ends_at.toISOString().replace("T", " ").slice(0, 16)} UTC` : ""}. Причина: ${ban.reason}`, 403);
   return { id, moderator: rows[0].role === "moderator" };
 }
@@ -22,7 +22,7 @@ export async function socialActor(request: NextRequest): Promise<SocialActor> {
 export async function activeRestriction(client: Pick<PoolClient, "query">, id: number, kinds: string[]) {
   const { rows } = await client.query<{reason: string; ends_at: Date | null}>(`
     SELECT reason,ends_at FROM public.account_restrictions
-    WHERE account_id=$1 AND kind=ANY($2::text[]) AND (ends_at IS NULL OR ends_at > now())
+    WHERE account_id=$1 AND kind=ANY($2::text[]) AND lifted_at IS NULL AND (ends_at IS NULL OR ends_at > now())
     ORDER BY ends_at DESC NULLS FIRST LIMIT 1
   `, [id,kinds]);
   return rows[0];
@@ -75,7 +75,13 @@ export async function socialSnapshot(actor: SocialActor): Promise<SocialSnapshot
       ), post_rows AS (
         SELECT p.id, CASE WHEN p.revealed_at IS NOT NULL OR p.author_id = $1 OR $2
           THEN p.author_id + ${offset} ELSE 0 END AS "userId",
-          p.title, p.body, p.tags, ${ms("p.created_at")} AS "createdAt",
+          p.title, p.body, p.tags,
+          CASE WHEN p.poll_options IS NOT NULL THEN jsonb_build_object(
+            'question', p.poll_question, 'options', p.poll_options,
+            'choice', (SELECT choice FROM public.poll_votes WHERE post_id=p.id AND account_id=$1),
+            'votes', ARRAY(SELECT count(v.account_id)::int FROM generate_series(0,cardinality(p.poll_options)-1) x(choice)
+              LEFT JOIN public.poll_votes v ON v.post_id=p.id AND v.choice=x.choice GROUP BY x.choice ORDER BY x.choice)
+          ) END AS poll, ${ms("p.created_at")} AS "createdAt",
           p.revealed_at IS NULL AS "isAnonymous", p.reveal_mode AS "revealMode",
           ${ms("p.reveal_at")} AS "revealAt", ${ms("p.revealed_at")} AS "revealedAt",
           COALESCE(p.reveal_likes, 0) AS "revealLikes",
@@ -125,10 +131,17 @@ export async function socialSnapshot(actor: SocialActor): Promise<SocialSnapshot
         FROM public.moderation_log WHERE $2 ORDER BY id DESC LIMIT 50
       )
       SELECT
+        ARRAY(SELECT post_id FROM public.hidden_feed_posts WHERE account_id=$1) AS "hiddenPosts",
+        ARRAY(SELECT tag FROM public.deprioritized_tags WHERE account_id=$1) AS "downrankedTags",
+        COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id DESC) FROM (
+          SELECT e.id,e.post_id AS "postId",e.comment_id AS "commentId",e.title,e.body,e.reason,
+            ${ms("e.created_at")} AS "createdAt",EXISTS(SELECT 1 FROM public.reports r WHERE r.id=e.id) AS open
+          FROM public.report_snapshots e WHERE $2 ORDER BY e.id DESC LIMIT 100
+        ) s), ${empty}) AS "reportSnapshots",
         COALESCE((SELECT jsonb_build_object('disabled',disabled,'mutedPosts',muted_posts) FROM prefs),
           '{"disabled":[],"mutedPosts":[]}'::jsonb) AS preferences,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('id',r.id,'userId',r.account_id + ${offset},'kind',r.kind,'reason',r.reason,
-          'createdAt',${ms("r.created_at")},'endsAt',${ms("r.ends_at")}) ORDER BY r.id DESC)
+          'createdAt',${ms("r.created_at")},'endsAt',${ms("r.ends_at")},'liftedAt',${ms("r.lifted_at")}) ORDER BY r.id DESC)
           FROM public.account_restrictions r WHERE $2 OR r.account_id=$1), ${empty}) AS restrictions,
         COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id DESC) FROM post_rows p), ${empty}) AS posts,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id + ${offset}, 'username',username, 'firstName',first_name,

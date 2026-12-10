@@ -25,8 +25,9 @@ const PAGE_SIZE = 8;
 
 // Главная страница: лента постов (адрес /)
 export default function ExplorePage() {
-  const { ready, posts, followingIds, tags, blockedUserIds, blockedByUserIds } = useContext(AppContext);
+  const { ready, posts, followingIds, tags, hiddenPosts, downrankedTags, setPostHidden, setTagDownranked, blockedUserIds, blockedByUserIds } = useContext(AppContext);
 
+  const [undo, setUndo] = useState<{message:string; run:()=>Promise<boolean>}>();
   const [tab, setTab] = useState<Tab>("all");
   const [sort, setSort] = useState<Sort>("trending");
   const [period, setPeriod] = useState<FeedPeriod>("all");
@@ -75,8 +76,8 @@ export default function ExplorePage() {
   }, [tab, sort, period, prefsLoaded]);
 
   const availablePosts = useMemo(() => posts.filter(
-    (post) => !blockedUserIds.includes(post.userId) && !blockedByUserIds.includes(post.userId)
-  ), [posts, blockedUserIds, blockedByUserIds]);
+    (post) => !hiddenPosts.includes(post.id) && !blockedUserIds.includes(post.userId) && !blockedByUserIds.includes(post.userId)
+  ), [posts, hiddenPosts, blockedUserIds, blockedByUserIds]);
   const visiblePosts = useMemo(() => {
     if (tab === "recent") {
       const today = now ?? new Date();
@@ -101,6 +102,7 @@ export default function ExplorePage() {
         post,
         score: trendScore(post)
           + (postHashtags(post).some((tag) => subscribedTags.has(tag)) ? 6 : 0)
+          - (postHashtags(post).some((tag) => downrankedTags.includes(tag)) ? 24 : 0)
           + (!post.isAnonymous && subscriptions.has(post.userId) ? 4 : 0),
       }));
       ranked.sort((a,b) => b.score-a.score || b.post.createdAt-a.post.createdAt);
@@ -125,7 +127,7 @@ export default function ExplorePage() {
       return rotated;
     }
     return sorted;
-  }, [availablePosts, tab, sort, followingIds, tags, now, period, rotation]);
+  }, [availablePosts, tab, sort, followingIds, tags, downrankedTags, now, period, rotation]);
 
   useEffect(() => {
     const sentinel = loadMoreRef.current;
@@ -196,6 +198,10 @@ export default function ExplorePage() {
         </div>
       </div>
 
+      {undo && <div role="status" className="flex justify-between gap-3 border-b border-gray-200 p-3 text-sm dark:border-neutral-800">
+        <span>{undo.message}</span>
+        <button type="button" className="font-bold underline" onClick={async ()=>{if(await undo.run()) setUndo(undefined);}}>Отменить</button>
+      </div>}
       <div className="flex flex-col">
         {!ready && (
           <>
@@ -204,7 +210,25 @@ export default function ExplorePage() {
             <PostSkeleton />
           </>
         )}
-        {ready && shown.map((post) => <PostCard key={post.id} post={post} showRevealTime={tab === "recent"} />)}
+        {ready && shown.map((post) => <PostCard key={post.id} post={post} showRevealTime={tab === "recent"} feedActions={
+          <details onClick={(event)=>event.stopPropagation()} className="ml-auto text-sm">
+            <summary className="cursor-pointer font-semibold">Настроить показ</summary>
+            <div className="mt-2 grid gap-2 text-left">
+              <button type="button" className="text-left hover:underline" onClick={async ()=>{
+                if(await setPostHidden(post.id,true)) setUndo({message:"Пост скрыт из ленты",run:()=>setPostHidden(post.id,false)});
+              }}>Скрыть пост</button>
+              {postHashtags(post).map((tag)=>{
+                const reduced = downrankedTags.includes(tag);
+                return <button key={tag} type="button" className="break-all text-left hover:underline" onClick={async ()=>{
+                  if(await setTagDownranked(tag,!reduced)) setUndo({
+                    message:reduced ? `Обычный показ ${tag}` : `Реже показываем ${tag}`,
+                    run:()=>setTagDownranked(tag,reduced),
+                  });
+                }}>{reduced ? "Обычный показ" : "Реже показывать"} {tag}</button>;
+              })}
+            </div>
+          </details>
+        } />)}
         {ready && visiblePosts.length === 0 && (
           <div className="text-center py-16 px-5">
             <p className="text-gray-500 dark:text-neutral-500 mb-4">

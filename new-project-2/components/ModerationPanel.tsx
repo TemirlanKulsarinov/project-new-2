@@ -34,7 +34,7 @@ const decisions: Record<string, string> = {
 };
 
 export default function ModerationPanel() {
-  const { ready, posts, users, accountReports, moderationLog, currentUser, isModerator, deletePost, rejectPostDeletion, deleteComment, dismissReports, dismissCommentReports, dismissAccountReports } =
+  const { ready, posts, users, accountReports, moderationLog, reportSnapshots, currentUser, isModerator, deletePost, rejectPostDeletion, deleteComment, dismissReports, dismissCommentReports, dismissAccountReports } =
     useContext(AppContext);
 
   if (!ready) {
@@ -99,6 +99,20 @@ export default function ModerationPanel() {
 
       <ModerationStats />
       <AccountRestrictionsPanel />
+      <div className="border-b border-gray-200 p-5 dark:border-neutral-800">
+        <Link href="/appeals" className="font-semibold underline">Рассмотреть апелляции</Link>
+      </div>
+      <section className="border-b border-gray-200 p-5 dark:border-neutral-800">
+        <h2 className="mb-2 text-lg font-bold">Снимки материалов жалоб</h2>
+        {reportSnapshots.map((item)=>(
+          <details key={item.id} className="border-b border-gray-200 py-2 dark:border-neutral-800">
+            <summary className="cursor-pointer text-sm">{item.commentId ? "Комментарий" : "Пост"} · {item.title} · {item.open ? "В работе" : "Архив"}</summary>
+            <p className="mt-2 whitespace-pre-wrap break-words text-sm">{item.body}</p>
+            <p className="text-xs text-gray-500">{item.reason} · <TimeAgo ts={item.createdAt} /></p>
+          </details>
+        ))}
+        {!reportSnapshots.length && <p className="text-sm text-gray-500">Снимков пока нет.</p>}
+      </section>
       <ModerationTrends />
 
       <section aria-labelledby="deletion-requests" className="border-b border-gray-200 dark:border-neutral-800">
@@ -302,7 +316,7 @@ function AccountRestrictionsPanel() {
         <strong>{restrictionLabels[item.kind]} · @{users[item.userId]?.username}</strong>
         <div>{item.reason}</div>
         <div className="text-xs text-gray-500"><TimeAgo ts={item.createdAt} />
-          {item.endsAt ? ` · до ${new Date(item.endsAt).toLocaleString("ru-RU")}` : item.kind === "ban" ? " · бессрочно" : ""}
+          {item.liftedAt ? " · снято" : item.endsAt ? ` · до ${new Date(item.endsAt).toLocaleString("ru-RU")}` : item.kind === "ban" ? " · бессрочно" : ""}
         </div>
       </li>)}</ul> : <p className="text-sm text-gray-500">Мер пока нет.</p>}
   </section>;

@@ -10,7 +10,7 @@ import React, {
 } from "react";
 import { clearMediaFiles, prepareMediaStorage } from "@/lib/mediaStore";
 import type { PostMedia } from "@/lib/mediaStore";
-import { CHAT_REACTIONS, type RevealMode, type RevealSettings, type SocialSnapshot, type ProfileDetails, type ModerationDecision, type PreferenceKind, type RestrictionKind } from "@/lib/social";
+import { CHAT_REACTIONS, type RevealMode, type RevealSettings, type SocialSnapshot, type ProfileDetails, type ModerationDecision, type PreferenceKind, type RestrictionKind, type PollInput, type PostPoll } from "@/lib/social";
 export { CHAT_REACTIONS, MESSAGE_EDIT_WINDOW_MS, POST_EDIT_WINDOW_MS } from "@/lib/social";
 
 /* ------------------------------ Типы ------------------------------ */
@@ -47,6 +47,7 @@ export type RevealStyle = typeof REVEAL_STYLES[number];
 
 
 export interface Post {
+  poll?: PostPoll | null;
   tags?: string[];
   id: number;
   userId: number;
@@ -150,6 +151,12 @@ const guestUser: User = { id: 0, username: "", firstName: "", lastName: "", imag
 
 interface AppContextType {
   ready: boolean;
+  hiddenPosts: number[];
+  downrankedTags: string[];
+  reportSnapshots: SocialSnapshot["reportSnapshots"];
+  setPostHidden: (postId: number, enabled: boolean) => Promise<boolean>;
+  setTagDownranked: (tag: string, enabled: boolean) => Promise<boolean>;
+  voteOnPoll: (postId: number, choice: number) => void;
   socialError: string;
   preferences: SocialSnapshot["preferences"];
   restrictions: SocialSnapshot["restrictions"];
@@ -189,7 +196,7 @@ interface AppContextType {
   toasts: ToastItem[];
   toggleTheme: () => void;
   updateUser: (id: number, firstName: string, lastName: string, bio: string) => Promise<boolean>;
-  addPost: (title: string, body: string, settings: RevealSettings, media?: PostMedia[], tags?: string[]) => Promise<number | undefined>;
+  addPost: (title: string, body: string, settings: RevealSettings, media?: PostMedia[], tags?: string[], poll?: PollInput) => Promise<number | undefined>;
   editPost: (id: number, title: string, body: string) => Promise<boolean>;
   deletePost: (id: number, reason?: string) => Promise<"deleted" | "requested" | undefined>;
   rejectPostDeletion: (id: number, reason: string) => void;
@@ -228,7 +235,7 @@ export const DRAFT_KEY = "secretspace-draft";
 export const INTRO_KEY = "secretspace-intro";
 
 const emptySocial: SocialSnapshot = {
-  posts: [], preferences: { disabled: [], mutedPosts: [] }, restrictions: [], directory: [], messages: [], notifications: [], accountReports: [], watching: [], bookmarks: [],
+  posts: [], hiddenPosts: [], downrankedTags: [], reportSnapshots: [], preferences: { disabled: [], mutedPosts: [] }, restrictions: [], directory: [], messages: [], notifications: [], accountReports: [], watching: [], bookmarks: [],
   following: [], followerCounts: {}, followingCounts: {}, blocked: [], blockedBy: [], tags: [], profiles: {}, moderationLog: [],
 };
 
@@ -467,8 +474,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [currentUserId, authStatus, applyAccount, pushToast]
   );
 
-  const addPost: AppContextType["addPost"] = async (title, text, settings, media, tags) =>
-    (await mutate("createPost", { title, text, reveal: settings, tags, media: media?.map(({ id }) => id) }, "Пост опубликован"))?.id;
+  const addPost: AppContextType["addPost"] = async (title, text, settings, media, tags, poll) =>
+    (await mutate("createPost", { title, text, reveal: settings, tags, poll, media: media?.map(({ id }) => id) }, "Пост опубликован"))?.id;
   const editPost: AppContextType["editPost"] = async (postId, title, text) => !!await mutate("editPost", { postId, title, text });
   const deletePost: AppContextType["deletePost"] = async (postId, reason) => {
     const result = (await mutate("deletePost", { postId, reason }))?.status;
@@ -532,6 +539,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setNotificationKind: (kind, enabled) => void mutate("notificationKind",{kind,enabled}),
     mutePost: (postId, enabled) => void mutate("mutePost",{postId,enabled}),
     restrictAccount: async (userId, kind, reason, hours) => !!await mutate("restrict",{userId,kind,reason,hours},"Мера применена"),
+    hiddenPosts: social.hiddenPosts, downrankedTags: social.downrankedTags, reportSnapshots: social.reportSnapshots,
+    setPostHidden: async (postId,enabled)=>!!await mutate("hidePost",{postId,enabled}),
+    setTagDownranked: async (tag,enabled)=>!!await mutate("downrankTag",{tag,enabled}),
+    voteOnPoll: (postId,choice)=>void mutate("votePoll",{postId,choice}),
     posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts, followingCounts,
     blockedUserIds, blockedByUserIds, messages, accountReports, watching, tags, profileDetails, moderationLog,
     notifications, unreadCount, toasts,

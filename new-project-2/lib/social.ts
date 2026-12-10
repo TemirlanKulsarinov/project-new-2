@@ -7,6 +7,9 @@ export type ModerationDecision = { id: number; targetKind: string; targetId: num
 export type SocialStats = { registrations: number; activeAuthors: number; revealed: number; handled: number; averageReviewMinutes: number | null };
 export type SocialSnapshot = {
   posts: Post[];
+  hiddenPosts: number[];
+  downrankedTags: string[];
+  reportSnapshots: ReportSnapshot[];
   preferences: { disabled: PreferenceKind[]; mutedPosts: number[] };
   restrictions: AccountRestriction[];
   directory: Omit<User, "image">[];
@@ -37,7 +40,7 @@ export const preferenceKinds = ["reveal", "comment", "mention", "message"] as co
 export type PreferenceKind = typeof preferenceKinds[number];
 export const restrictionLabels = { warning: "Предупреждение", posts: "Ограничение публикаций", messages: "Ограничение переписки", ban: "Блокировка аккаунта" } as const;
 export type RestrictionKind = keyof typeof restrictionLabels;
-export type AccountRestriction = { id: number; userId: number; kind: RestrictionKind; reason: string; createdAt: number; endsAt: number | null };
+export type AccountRestriction = { id: number; userId: number; kind: RestrictionKind; reason: string; createdAt: number; endsAt: number | null; liftedAt?: number | null };
 
 export const MAX_POST_TAGS = 8;
 
@@ -49,3 +52,12 @@ export function normalizePostTag(value: string) {
 export function postHashtags({ title, body, tags = [] }: Pick<Post, "title" | "body" | "tags">) {
   return [...new Set([...tags, ...hashtags(`${title} ${body}`)])];
 }
+
+export type PollInput = { question: string; options: string[] };
+export type PostPoll = PollInput & { votes: number[]; choice: number | null };
+export type ReportSnapshot = { id: number; postId: number; commentId: number | null; title: string; body: string; reason: string; createdAt: number; open: boolean };
+export type AppealRecord = {
+  id: number; username: string; kind: RestrictionKind; reason: string; createdAt: string;
+  endsAt: string | null; liftedAt: string | null; message: string | null;
+  decision: "accepted" | "rejected" | null; response: string | null;
+};
