@@ -211,8 +211,16 @@ export default function ExplorePage() {
           </>
         )}
         {ready && shown.map((post) => <PostCard key={post.id} post={post} showRevealTime={tab === "recent"} feedActions={
-          <details onClick={(event)=>event.stopPropagation()} className="ml-auto text-sm">
-            <summary className="cursor-pointer font-semibold">Настроить показ</summary>
+          <details onClick={(event)=>event.stopPropagation()} className="group ml-auto max-w-full text-sm">
+            <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-full border border-purple-100 bg-purple-50/80 px-2.5 py-1.5 text-xs font-semibold text-purple-700 transition-colors hover:bg-purple-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-500 group-open:border-purple-200 group-open:bg-purple-100 dark:border-purple-400/20 dark:bg-purple-400/10 dark:text-purple-200 dark:hover:bg-purple-400/20 dark:group-open:border-purple-400/40 dark:group-open:bg-purple-400/20 [&::-webkit-details-marker]:hidden">
+              <svg aria-hidden="true" className="size-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
+                <path d="M1.75 4h5m3.5 0h4M1.75 8h2.5m3.5 0h6.5M1.75 12h7.5m3.5 0h1.5" />
+                <circle cx="8.5" cy="4" r="1.75" />
+                <circle cx="6" cy="8" r="1.75" />
+                <circle cx="11" cy="12" r="1.75" />
+              </svg>
+              Настроить показ
+            </summary>
             <div className="mt-2 grid gap-2 text-left">
               <button type="button" className="text-left hover:underline" onClick={async ()=>{
                 if(await setPostHidden(post.id,true)) setUndo({message:"Пост скрыт из ленты",run:()=>setPostHidden(post.id,false)});
