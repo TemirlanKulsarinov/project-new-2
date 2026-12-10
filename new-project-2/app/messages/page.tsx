@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { messenger } from "@/lib/messenger";
 import { AppContext, messagePreview, ChatMessage, User } from "@/context/AppContext";
+import MessageSearch, { emptyMessageSearch, type SearchFilters } from "@/components/MessageSearch";
 import Avatar from "@/components/Avatar";
 import TimeAgo from "@/components/TimeAgo";
 import { cardClass, inputClass } from "@/lib/ui";
@@ -17,6 +18,30 @@ interface Conversation {
 export default function MessagesPage() {
   const { ready, currentUser, users, messages, blockedUserIds, blockedByUserIds } = useContext(AppContext);
   const [query, setQuery] = useState("");
+  const [searchOpen,setSearchOpen] = useState(false);
+  const [searchFilters,setSearchFilters] = useState<SearchFilters>(emptyMessageSearch);
+  const searchButton = React.useRef<HTMLButtonElement>(null);
+  const searchKey = `secretspace-message-search:${currentUser.id}`;
+  useEffect(() => {
+    if (!ready) return;
+    const timer = window.setTimeout(() => {
+      try {
+        const restored = sessionStorage.getItem(searchKey);
+        if (restored) {setSearchFilters(JSON.parse(restored));setSearchOpen(true);}
+        else {setSearchFilters(emptyMessageSearch);setSearchOpen(false);}
+      } catch {}
+    },0);
+    return () => window.clearTimeout(timer);
+  },[ready,searchKey]);
+  const saveSearch = (filters: SearchFilters) => {
+    setSearchFilters(filters);
+    try {sessionStorage.setItem(searchKey,JSON.stringify(filters));} catch {}
+  };
+  const closeSearch = () => {
+    setSearchOpen(false);
+    try {sessionStorage.removeItem(searchKey);} catch {}
+    searchButton.current?.focus({preventScroll:true});
+  };
   const router = useRouter();
   const [groups, setGroups] = useState<{id:number;title:string}[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
@@ -64,7 +89,15 @@ export default function MessagesPage() {
   return (
     <div className={cardClass}>
       <div className="border-b border-gray-200 px-5 py-4 dark:border-neutral-800">
-        <h1 className="text-2xl font-black text-black dark:text-white">Сообщения</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-2xl font-black text-black dark:text-white">Сообщения</h1>
+          <button ref={searchButton} type="button" aria-expanded={searchOpen} className="rounded-full border border-purple-200 px-3 py-2 text-sm font-semibold text-purple-700 transition-colors hover:bg-purple-50 dark:border-purple-800 dark:text-purple-300 dark:hover:bg-purple-950"
+            onClick={() => {
+              if (searchOpen) closeSearch();
+              else {saveSearch(searchFilters);setSearchOpen(true);}
+            }}>Поиск сообщений</button>
+        </div>
+        {!searchOpen && <>
         <p className="mt-1 text-sm text-gray-500 dark:text-neutral-400">Личные переписки с другими пользователями.</p>
         <button type="button" className="mt-2 text-sm font-semibold text-purple-700 dark:text-purple-300" aria-expanded={createOpen}
           onClick={() => setCreateOpen(!createOpen)}>Создать группу</button>
@@ -91,7 +124,13 @@ export default function MessagesPage() {
           <input type="search" aria-label="Поиск чатов" placeholder="Поиск чатов по имени или @логину"
             className={`${inputClass} mt-3 text-sm`} value={query} onChange={(event) => setQuery(event.target.value)} />
         )}
+        </>}
       </div>
+      {searchOpen ? <MessageSearch filters={searchFilters} onChange={saveSearch} onClose={closeSearch}
+        chats={[
+          ...conversations.map(({user}) => ({value:`peer:${user.id}`,label:`@${user.username}`})),
+          ...groups.map(group => ({value:`group:${group.id}`,label:group.title})),
+        ]} /> : <>
       {ready && groups.filter(group => group.title.toLowerCase().includes(needle)).map(group => <Link key={group.id}
         href={`/messages/group/${group.id}`} className="block border-b border-gray-100 px-5 py-4 transition hover:bg-gray-50 dark:border-neutral-800 dark:hover:bg-neutral-900">
         <span className="block font-bold">{group.title}</span>
@@ -133,6 +172,7 @@ export default function MessagesPage() {
           </Link>
         </div>
       )}
+      </>}
     </div>
   );
 }

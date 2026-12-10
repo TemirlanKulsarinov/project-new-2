@@ -7,6 +7,7 @@ import { AppContext } from "@/context/AppContext";
 import ChatNotificationSettings from "@/components/ChatNotificationSettings";
 import BackBar from "@/components/BackBar";
 import TimeAgo from "@/components/TimeAgo";
+import { useMessageAnchor, useScrollToMessage } from "@/lib/useMessageAnchor";
 import { messenger } from "@/lib/messenger";
 import { cardClass, inputClass, primaryBtn } from "@/lib/ui";
 
@@ -18,6 +19,7 @@ type Group = {
 const roles: Record<string, string> = { owner: "Владелец", admin: "Администратор", member: "Участник" };
 
 export default function GroupPage() {
+  const anchor = useMessageAnchor();
   const group = Number(useParams<{id:string}>().id);
   const { currentUser, users, ready } = useContext(AppContext);
   const [data, setData] = useState<Group>();
@@ -26,7 +28,8 @@ export default function GroupPage() {
   const [peer, setPeer] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const query = `?group=${group}`;
+  const query = `?group=${group}${anchor ? `&anchor=${anchor}` : ""}`;
+  useScrollToMessage(anchor,!!data?.messages.some(message => message.id === anchor));
   const draftKey = `secretspace-group-draft:${currentUser.id}:${group}`;
   const changeText = (value: string) => {
     setText(value);
@@ -77,6 +80,7 @@ export default function GroupPage() {
     {data && <>
       <header className="border-b border-gray-200 p-4 dark:border-neutral-800">
         <h1 className="text-xl font-bold">{data.title}</h1>
+        {anchor && <Link href={`/messages/group/${group}`} className="text-sm font-semibold text-purple-700 dark:text-purple-300">К последним сообщениям</Link>}
         <ChatNotificationSettings scope="group" target={group} />
         <details className="mt-2 text-sm">
           <summary className="cursor-pointer">Участники · {data.members.length}</summary>
@@ -105,7 +109,7 @@ export default function GroupPage() {
         {data.messages.map(message => {
           const member = data.members.find(item => item.id === message.senderId);
           const own = message.senderId === currentUser.id;
-          return <article key={message.id} className={`w-fit max-w-[90%] rounded-2xl p-3 text-sm ${own ? "ml-auto bg-purple-700 text-white" : "bg-gray-100 dark:bg-neutral-800"}`}>
+          return <article id={`chat-message-${message.id}`} data-search-hit={message.id === anchor} key={message.id} className={`w-fit max-w-[90%] rounded-2xl p-3 text-sm ${own ? "ml-auto bg-purple-700 text-white" : "bg-gray-100 dark:bg-neutral-800"}`}>
             <p className="mb-1 text-xs font-semibold">@{member?.username ?? users[message.senderId]?.username ?? "участник"}</p>
             {message.replyId !== null && <blockquote className="mb-1 border-l-2 border-current pl-2 text-xs">{data.messages.find(item => item.id === message.replyId)?.text ?? "Ответ на сообщение"}</blockquote>}
             <p className="whitespace-pre-wrap break-words">{message.text.split(/(@[a-z0-9_]+)/gi).map((part,index) =>

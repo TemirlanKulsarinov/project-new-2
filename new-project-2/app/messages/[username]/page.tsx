@@ -10,6 +10,7 @@ import ChatNotificationSettings from "@/components/ChatNotificationSettings";
 import Avatar from "@/components/Avatar";
 import BackBar from "@/components/BackBar";
 import TimeAgo from "@/components/TimeAgo";
+import { useMessageAnchor, useScrollToMessage } from "@/lib/useMessageAnchor";
 import { messenger } from "@/lib/messenger";
 import VoiceMessage, { VoicePreview } from "@/components/VoiceMessage";
 import { useChatCall } from "@/components/ChatCalls";
@@ -24,6 +25,7 @@ export default function ConversationPage() {
 
 function Conversation({ username }: { username: string }) {
   const { ready, currentUser, users, messages, blockedUserIds, blockedByUserIds, sendMessage, editMessage, deleteMessage, reactToMessage, readConversation } = useContext(AppContext);
+  const anchor = useMessageAnchor();
   const [text, setText] = useState("");
   const [chatStatus, setChatStatus] = useState<{ pinnedId: number | null; typing: boolean }>();
   const [firstUnread, setFirstUnread] = useState<number>();
@@ -111,6 +113,7 @@ function Conversation({ username }: { username: string }) {
         : [],
     [currentUser.id, messages, recipient]
   );
+  useScrollToMessage(anchor,conversation.some(message => message.id === anchor));
   const blockedByMe = recipient ? blockedUserIds.includes(recipient.id) : false;
   const blockedMe = recipient ? blockedByUserIds.includes(recipient.id) : false;
   const blocked = blockedByMe || blockedMe;
@@ -125,11 +128,11 @@ function Conversation({ username }: { username: string }) {
     return true;
   };
   useEffect(() => {
-    if (query || !historyRef.current) return;
+    if (query || anchor || !historyRef.current) return;
     if (firstUnreadMessage && jump(firstUnreadMessage, false)) return;
     const history = historyRef.current;
     if (!firstUnread) history.scrollTop = history.scrollHeight;
-  }, [conversation.length, firstUnread, firstUnreadMessage, query]);
+  }, [anchor, conversation.length, firstUnread, firstUnreadMessage, query]);
 
   useEffect(() => {
     if (!recipientId || !unread) return;
@@ -410,7 +413,7 @@ function Conversation({ username }: { username: string }) {
           const reactions = Object.values(message.reactions ?? {});
           const own = message.fromUserId === currentUser.id;
           return (
-            <div id={`chat-message-${message.id}`} key={message.id} className={`flex ${own ? "justify-end" : "justify-start"}`}>
+            <div id={`chat-message-${message.id}`} data-search-hit={message.id === anchor} key={message.id} className={`flex ${own ? "justify-end" : "justify-start"}`}>
               <div data-message-bubble={own ? "outgoing" : "incoming"}
                 onContextMenu={event => {
                   if (blocked && !own) return;

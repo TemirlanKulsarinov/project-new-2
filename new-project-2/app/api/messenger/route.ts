@@ -62,15 +62,22 @@ export async function GET(request: NextRequest) {
     const group = params.get("group");
     if (group) {
       const groupId = id(Number(group));
+      const anchor = params.has("anchor") ? id(Number(params.get("anchor"))) : null;
       return reply(await transaction(async (client) => {
         const role = await groupRole(client,actor,groupId);
         const { rows: [details] } = await client.query("SELECT title FROM public.chat_groups WHERE id=$1", [groupId]);
         const { rows: members } = await client.query(`SELECT a.id + ${offset} AS id,a.username,m.role
           FROM public.chat_group_members m JOIN public.accounts a ON a.id=m.account_id WHERE m.group_id=$1 ORDER BY a.username`, [groupId]);
-        const { rows: messages } = await client.query(`SELECT * FROM (
+        const { rows: messages } = await client.query(`
+          WITH message_window AS (
+            (SELECT * FROM public.chat_group_messages WHERE group_id=$1 AND ($2::int IS NULL OR id<=$2)
+              ORDER BY id DESC LIMIT 150)
+            UNION ALL
+            (SELECT * FROM public.chat_group_messages WHERE group_id=$1 AND id>$2 ORDER BY id LIMIT 50)
+          )
           SELECT id,sender_id + ${offset} AS "senderId",text,reply_id AS "replyId",created_at AS "createdAt"
-          FROM public.chat_group_messages WHERE group_id=$1 ORDER BY id DESC LIMIT 150
-        ) recent ORDER BY id`, [groupId]);
+          FROM message_window ORDER BY id
+        `, [groupId,anchor]);
         return { title: details.title, role, members, messages };
       }));
     }

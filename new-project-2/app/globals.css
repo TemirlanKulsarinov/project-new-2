@@ -671,3 +671,18 @@ body:has(.glass-header[data-feed-hidden="true"]:not(:focus-within)) .feed-toolba
 @media (prefers-reduced-motion: reduce) {
   .message-actions-dialog[open] { animation: none; }
 }
+
+[data-search-hit="true"] {
+  border-radius: 1rem;
+  outline: 2px solid #a855f7;
+  outline-offset: 2px;
+}
+
+@keyframes message-search-highlight {
+  from { outline-color: #a855f7; }
+  to { outline-color: transparent; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-search-hit="true"] { animation: message-search-highlight 1.1s .7s ease-out both; }
+}
