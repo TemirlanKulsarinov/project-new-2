@@ -30,7 +30,7 @@ export default function PostPage() {
   const review = useSearchParams().get("review") === "1";
   const {
     ready, posts, users, reveal, currentUser, isModerator, deletePost, addComment, deleteComment,
-    reportPost, reportComment, pushToast, blockedUserIds, blockedByUserIds,
+    reportPost, reportComment, pushToast, preferences, mutePost, blockedUserIds, blockedByUserIds,
   } = useContext(AppContext);
 
   const [commentText, setCommentText] = useState("");
@@ -242,6 +242,10 @@ export default function PostPage() {
           <BookmarkButton post={post} />
           <RepostButton post={post} />
           <RevealSubscription post={post} />
+          <button type="button" className={ghostBtn} onClick={() => mutePost(post.id,!preferences.mutedPosts.includes(post.id))}
+            aria-pressed={preferences.mutedPosts.includes(post.id)}>
+            {preferences.mutedPosts.includes(post.id) ? "Включить уведомления поста" : "Отключить уведомления поста"}
+          </button>
           <button
             onClick={share}
             aria-label="Скопировать ссылку"

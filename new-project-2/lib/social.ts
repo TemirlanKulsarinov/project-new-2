@@ -7,6 +7,8 @@ export type ModerationDecision = { id: number; targetKind: string; targetId: num
 export type SocialStats = { registrations: number; activeAuthors: number; revealed: number; handled: number; averageReviewMinutes: number | null };
 export type SocialSnapshot = {
   posts: Post[];
+  preferences: { disabled: PreferenceKind[]; mutedPosts: number[] };
+  restrictions: AccountRestriction[];
   directory: Omit<User, "image">[];
   messages: ChatMessage[];
   notifications: AppNotification[];
@@ -30,3 +32,9 @@ export const CHAT_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🔥"]
 export function hashtags(text: string) {
   return [...new Set(text.toLowerCase().match(/#[\p{L}\p{N}_]{1,40}(?![\p{L}\p{N}_])/gu) ?? [])];
 }
+
+export const preferenceKinds = ["reveal", "comment", "mention", "message"] as const;
+export type PreferenceKind = typeof preferenceKinds[number];
+export const restrictionLabels = { warning: "Предупреждение", posts: "Ограничение публикаций", messages: "Ограничение переписки", ban: "Блокировка аккаунта" } as const;
+export type RestrictionKind = keyof typeof restrictionLabels;
+export type AccountRestriction = { id: number; userId: number; kind: RestrictionKind; reason: string; createdAt: number; endsAt: number | null };

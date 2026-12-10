@@ -10,7 +10,7 @@ import React, {
 } from "react";
 import { clearMediaFiles, prepareMediaStorage } from "@/lib/mediaStore";
 import type { PostMedia } from "@/lib/mediaStore";
-import { CHAT_REACTIONS, type RevealMode, type RevealSettings, type SocialSnapshot, type ProfileDetails, type ModerationDecision } from "@/lib/social";
+import { CHAT_REACTIONS, type RevealMode, type RevealSettings, type SocialSnapshot, type ProfileDetails, type ModerationDecision, type PreferenceKind, type RestrictionKind } from "@/lib/social";
 export { CHAT_REACTIONS, MESSAGE_EDIT_WINDOW_MS, POST_EDIT_WINDOW_MS } from "@/lib/social";
 
 /* ------------------------------ Типы ------------------------------ */
@@ -66,7 +66,7 @@ export interface Post {
   deletionRequested?: boolean;
 }
 
-export type NotificationType = "reveal" | "comment" | "report" | "moderation" | "mention";
+export type NotificationType = "reveal" | "comment" | "report" | "moderation" | "mention" | "message";
 
 export interface AppNotification {
   id: number;
@@ -149,6 +149,12 @@ const guestUser: User = { id: 0, username: "", firstName: "", lastName: "", imag
 
 interface AppContextType {
   ready: boolean;
+  socialError: string;
+  preferences: SocialSnapshot["preferences"];
+  restrictions: SocialSnapshot["restrictions"];
+  setNotificationKind: (kind: PreferenceKind, enabled: boolean) => void;
+  mutePost: (postId: number, enabled: boolean) => void;
+  restrictAccount: (userId: number, kind: RestrictionKind, reason: string, hours?: number) => Promise<boolean>;
   socialStatus: "loading" | "ready" | "error";
   watching: number[];
   tags: string[];
@@ -221,7 +227,7 @@ export const DRAFT_KEY = "secretspace-draft";
 export const INTRO_KEY = "secretspace-intro";
 
 const emptySocial: SocialSnapshot = {
-  posts: [], directory: [], messages: [], notifications: [], accountReports: [], watching: [], bookmarks: [],
+  posts: [], preferences: { disabled: [], mutedPosts: [] }, restrictions: [], directory: [], messages: [], notifications: [], accountReports: [], watching: [], bookmarks: [],
   following: [], followerCounts: {}, followingCounts: {}, blocked: [], blockedBy: [], tags: [], profiles: {}, moderationLog: [],
 };
 
@@ -231,6 +237,7 @@ type AccountPayload = { user: AccountProfile | null; profiles: AccountProfile[];
 export function AppProvider({ children }: { children: ReactNode }) {
   const [social, setSocial] = useState(emptySocial);
   const socialRef = useRef(emptySocial);
+  const [socialError, setSocialError] = useState("");
   const [socialStatus, setSocialStatus] = useState<AppContextType["socialStatus"]>("loading");
   const syncSequence = useRef(0);
   const mutationQueue = useRef(Promise.resolve());
@@ -316,7 +323,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const request = ++syncSequence.current;
     try {
       const response = await fetch("/api/social", { cache: "no-store" });
-      if (!response.ok) throw new Error("Лента недоступна.");
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        if (request === syncSequence.current && response.status === 403) {
+          setSocialError(body.error ?? "Доступ ограничен.");
+          setSocialStatus("error");
+          return;
+        }
+        throw new Error("Лента недоступна.");
+      }
       const result: SocialSnapshot = await response.json();
       if (request !== syncSequence.current) return;
       const previous = new Map(socialRef.current.posts.map((post) => [post.id, post]));
@@ -342,11 +357,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (authStatus !== "signed-in" || !ready) return;
     const poll = () => { if (!document.hidden && !pendingMutations.current) void refreshSocial(); };
-    void refreshSocial();
+    const initial = window.setTimeout(() => void refreshSocial(), 0);
     const timer = window.setInterval(poll, 4500);
     window.addEventListener("focus", poll);
     return () => {
       invalidateSync();
+      window.clearTimeout(initial);
       window.clearInterval(timer);
       window.removeEventListener("focus", poll);
     };
@@ -511,7 +527,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [pushToast]);
 
   const value: AppContextType = {
-    ready, socialStatus, posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts, followingCounts,
+    ready, socialStatus, socialError, preferences: social.preferences, restrictions: social.restrictions,
+    setNotificationKind: (kind, enabled) => void mutate("notificationKind",{kind,enabled}),
+    mutePost: (postId, enabled) => void mutate("mutePost",{postId,enabled}),
+    restrictAccount: async (userId, kind, reason, hours) => !!await mutate("restrict",{userId,kind,reason,hours},"Мера применена"),
+    posts, users, currentUser, isModerator, theme, savedIds, followingIds, followerCounts, followingCounts,
     blockedUserIds, blockedByUserIds, messages, accountReports, watching, tags, profileDetails, moderationLog,
     notifications, unreadCount, toasts,
     authStatus, savedAccounts, signOut, acceptAccount, enteringAfterAuth, finishAccountTransition, toggleTheme, updateUser,

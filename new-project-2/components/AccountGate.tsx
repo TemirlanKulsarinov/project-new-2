@@ -7,7 +7,7 @@ import { cardClass } from "@/lib/ui";
 
 export default function AccountGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { ready, authStatus, socialStatus, enteringAfterAuth, finishAccountTransition } = useContext(AppContext);
+  const { ready, authStatus, socialStatus, socialError, enteringAfterAuth, finishAccountTransition } = useContext(AppContext);
   const isAccountForm = pathname === "/login" || pathname === "/register";
   const destination = useRef<HTMLDivElement>(null);
 
@@ -32,7 +32,7 @@ export default function AccountGate({ children }: { children: ReactNode }) {
     return <div role="status" className={`${cardClass} p-6`}>Загрузка аккаунта…</div>;
   }
   if (authStatus === "signed-in" && socialStatus === "error") {
-    return <div role="alert" className={`${cardClass} p-6`}>Не удалось загрузить данные сайта. Обновите страницу.</div>;
+    return <div role="alert" className={`${cardClass} p-6`}>{socialError || "Не удалось загрузить данные сайта. Обновите страницу."}</div>;
   }
   if (authStatus === "error") {
     return <div role="alert" className={`${cardClass} p-6`}>Не удалось проверить сессию. Обновите страницу.</div>;

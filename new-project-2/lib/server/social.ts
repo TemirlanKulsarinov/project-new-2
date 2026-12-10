@@ -14,7 +14,18 @@ export async function socialActor(request: NextRequest): Promise<SocialActor> {
   if (id === undefined) throw new SocialError("Войдите в аккаунт.", 401);
   const { rows } = await database().query("SELECT role FROM public.accounts WHERE id = $1", [id]);
   if (!rows.length) throw new SocialError("Войдите в аккаунт.", 401);
+  const ban = await activeRestriction(database(), id, ["ban"]);
+  if (ban) throw new SocialError(`Аккаунт заблокирован${ban.ends_at ? ` до ${ban.ends_at.toISOString().replace("T", " ").slice(0, 16)} UTC` : ""}. Причина: ${ban.reason}`, 403);
   return { id, moderator: rows[0].role === "moderator" };
+}
+
+export async function activeRestriction(client: Pick<PoolClient, "query">, id: number, kinds: string[]) {
+  const { rows } = await client.query<{reason: string; ends_at: Date | null}>(`
+    SELECT reason,ends_at FROM public.account_restrictions
+    WHERE account_id=$1 AND kind=ANY($2::text[]) AND (ends_at IS NULL OR ends_at > now())
+    ORDER BY ends_at DESC NULLS FIRST LIMIT 1
+  `, [id,kinds]);
+  return rows[0];
 }
 
 export async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -96,6 +107,8 @@ export async function socialSnapshot(actor: SocialActor): Promise<SocialSnapshot
           COALESCE((SELECT jsonb_agg(jsonb_build_object(${mediaFields}, 'name', f.name) ORDER BY f.created_at, f.id)
             FROM public.social_media f WHERE f.message_id=m.id AND f.ready), ${empty}) AS attachments
         FROM public.messages m WHERE m.sender_id=$1 OR m.recipient_id=$1
+      ), prefs AS (
+        SELECT disabled,muted_posts FROM public.notification_preferences WHERE account_id=$1
       ), recent_notifications AS (
         SELECT n.id, $1 + ${offset} AS "userId", n.kind AS type, n.post_id AS "postId", n.comment_id AS "commentId",
           CASE WHEN p.revealed_at IS NULL AND n.from_account_id = p.author_id AND NOT $2 THEN NULL
@@ -104,12 +117,19 @@ export async function socialSnapshot(actor: SocialActor): Promise<SocialSnapshot
         FROM public.notifications n LEFT JOIN visible p ON p.id=n.post_id
         WHERE n.account_id=$1 AND (n.post_id IS NULL OR p.id IS NOT NULL)
           AND (n.from_account_id IS NULL OR n.from_account_id NOT IN (SELECT peer FROM blocks))
+          AND NOT EXISTS (SELECT 1 FROM prefs WHERE n.kind=ANY(disabled) OR
+            (n.kind IN ('reveal','comment','mention') AND n.post_id=ANY(muted_posts)))
         ORDER BY n.id DESC LIMIT 100
       ), recent_decisions AS (
         SELECT id, target_kind AS "targetKind", target_id AS "targetId", decision, reason, ${ms("created_at")} AS "createdAt"
         FROM public.moderation_log WHERE $2 ORDER BY id DESC LIMIT 50
       )
       SELECT
+        COALESCE((SELECT jsonb_build_object('disabled',disabled,'mutedPosts',muted_posts) FROM prefs),
+          '{"disabled":[],"mutedPosts":[]}'::jsonb) AS preferences,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',r.id,'userId',r.account_id + ${offset},'kind',r.kind,'reason',r.reason,
+          'createdAt',${ms("r.created_at")},'endsAt',${ms("r.ends_at")}) ORDER BY r.id DESC)
+          FROM public.account_restrictions r WHERE $2 OR r.account_id=$1), ${empty}) AS restrictions,
         COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id DESC) FROM post_rows p), ${empty}) AS posts,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id + ${offset}, 'username',username, 'firstName',first_name,
           'lastName',last_name, 'bio',bio, 'role',role)) FROM public.accounts), ${empty}) AS directory,

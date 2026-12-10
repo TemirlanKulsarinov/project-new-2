@@ -159,7 +159,7 @@ export async function clearMediaFiles(): Promise<void> {
 }
 let draftWrite = Promise.resolve();
 
-export async function loadDraftMedia(userId: number): Promise<File[]> {
+export async function loadDraftMedia(userId: number | string): Promise<File[]> {
   await draftWrite;
   return runTransaction(
     "readonly",
@@ -171,7 +171,7 @@ export async function loadDraftMedia(userId: number): Promise<File[]> {
   );
 }
 
-export function saveDraftMedia(userId: number, files: File[]): Promise<void> {
+export function saveDraftMedia(userId: number | string, files: File[]): Promise<void> {
   const write = draftWrite.then(() => runTransaction(
     "readwrite",
     { error: "Не удалось сохранить вложения черновика.", abort: "Сохранение черновика отменено." },

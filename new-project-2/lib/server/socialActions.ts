@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { profileIdOffset } from "@/lib/server/accounts";
-import { SocialError, transaction, type SocialActor } from "@/lib/server/social";
-import { CHAT_REACTIONS, MESSAGE_EDIT_WINDOW_MS, POST_EDIT_WINDOW_MS, hashtags } from "@/lib/social";
+import { SocialError, activeRestriction, transaction, type SocialActor } from "@/lib/server/social";
+import { CHAT_REACTIONS, MESSAGE_EDIT_WINDOW_MS, POST_EDIT_WINDOW_MS, hashtags, preferenceKinds, restrictionLabels } from "@/lib/social";
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 type Input = Record<string, unknown>;
@@ -184,10 +184,12 @@ async function postAction(client: PoolClient, actor: SocialActor, body: Input) {
     case "addComment": {
       const text = clean(body.text, 300);
       const parent = body.parentId === undefined ? null : integer(body.parentId);
+      let parentAuthor: number | null = null;
       if (parent !== null) {
         const { rows } = await client.query<{ author_id: number }>(
           "SELECT author_id FROM public.comments WHERE id=$1 AND post_id=$2", [parent,post.id]);
         required(rows[0] && !await blockBetween(client,actor.id,rows[0].author_id), "Комментарий недоступен.",404);
+        parentAuthor = rows[0].author_id;
       }
       const { rows: [{id}] } = await client.query<{id: number}>(`
         INSERT INTO public.comments (post_id,author_id,parent_id,text) VALUES ($1,$2,$3,$4) RETURNING id
@@ -195,12 +197,12 @@ async function postAction(client: PoolClient, actor: SocialActor, body: Input) {
       const names = [...new Set([...text.matchAll(/(?:^|\s)@([a-z0-9_.]{3,20})(?![a-z0-9_.])/gi)].map(match=>match[1].toLowerCase()))];
       await client.query(`
         INSERT INTO public.notifications (account_id,post_id,comment_id,from_account_id,kind)
-        SELECT a.id,$1,$2,$3,CASE WHEN a.id=$4 THEN 'comment' ELSE 'mention' END
-        FROM public.accounts a WHERE a.id<>$3 AND (a.id=$4 OR a.username=ANY($5::text[]))
+        SELECT a.id,$1,$2,$3,CASE WHEN a.id IN ($4,$6::int) THEN 'comment' ELSE 'mention' END
+        FROM public.accounts a WHERE a.id<>$3 AND (a.id IN ($4,$6::int) OR a.username=ANY($5::text[]))
         AND NOT EXISTS (SELECT 1 FROM public.relationships b WHERE kind='block' AND
           ((source_id=$3 AND target_id=a.id) OR (source_id=a.id AND target_id=$3)
            OR (source_id=$4 AND target_id=a.id) OR (source_id=a.id AND target_id=$4)))
-      `,[post.id,id,actor.id,post.author_id,names]);
+      `,[post.id,id,actor.id,post.author_id,names,parentAuthor]);
       return {id};
     }
     case "deleteComment":
@@ -253,6 +255,7 @@ async function chatAction(client: PoolClient, actor: SocialActor, body: Input) {
       INSERT INTO public.messages (sender_id,recipient_id,text,reply_id) VALUES ($1,$2,$3,$4) RETURNING id
     `,[actor.id,peer,text,parent]);
     if (ids.length) await client.query("UPDATE public.social_media SET message_id=$1 WHERE id=ANY($2::uuid[])", [id,ids]);
+    await client.query("INSERT INTO public.notifications (account_id,kind,from_account_id) VALUES ($1,'message',$2)",[peer,actor.id]);
     return {id};
   }
   const id = integer(body.messageId);
@@ -288,7 +291,42 @@ async function chatAction(client: PoolClient, actor: SocialActor, body: Input) {
 
 export function socialAction(actor: SocialActor, body: Input) {
   return transaction(async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock($1::bigint)",[actor.id]);
+    const posting = ["createPost","editPost","addComment"].includes(String(body.action))
+      || body.action === "markPost" && body.kind === "repost" && body.enabled === true;
+    const messaging = ["sendMessage","editMessage","reaction"].includes(String(body.action));
+    const restriction = await activeRestriction(client, actor.id, ["ban", ...(posting ? ["posts"] : messaging ? ["messages"] : [])]);
+    if (restriction) throw new SocialError(`Действие ограничено. Причина: ${restriction.reason}`,403);
     switch (body.action) {
+      case "notificationKind": case "mutePost": {
+        await client.query("INSERT INTO public.notification_preferences (account_id) VALUES ($1) ON CONFLICT DO NOTHING",[actor.id]);
+        if (body.action === "notificationKind") {
+          const kind = body.kind as typeof preferenceKinds[number];
+          required(preferenceKinds.includes(kind));
+          await client.query(`UPDATE public.notification_preferences SET disabled=CASE WHEN $3 THEN array_remove(disabled,$2)
+            WHEN $2=ANY(disabled) THEN disabled ELSE array_append(disabled,$2) END WHERE account_id=$1`,[actor.id,kind,body.enabled===true]);
+        } else {
+          const post = await getPost(client,integer(body.postId),actor);
+          await client.query(`UPDATE public.notification_preferences SET muted_posts=CASE WHEN NOT $3 THEN array_remove(muted_posts,$2)
+            WHEN $2=ANY(muted_posts) THEN muted_posts ELSE array_append(muted_posts,$2) END WHERE account_id=$1`,[actor.id,post.id,body.enabled===true]);
+        }
+        return {};
+      }
+      case "restrict": {
+        assureModerator(actor);
+        const target = await otherAccount(client,actor,body.userId);
+        const kind = body.kind;
+        required(typeof kind === "string" && Object.hasOwn(restrictionLabels,kind));
+        const reason = clean(body.reason,300);
+        const hours = kind === "warning" || kind === "ban" && body.hours === undefined ? null : integer(body.hours,1,8760);
+        const { rows } = await client.query("SELECT role FROM public.accounts WHERE id=$1",[target]);
+        required(rows[0]?.role === "user","Меры доступны для обычных аккаунтов.",403);
+        await client.query(`INSERT INTO public.account_restrictions (account_id,moderator_id,kind,reason,ends_at)
+          VALUES ($1,$2,$3,$4,now() + $5::int * interval '1 hour')`,[target,actor.id,kind,reason,hours]);
+        await client.query("INSERT INTO public.notifications (account_id,kind,detail) VALUES ($1,'moderation',$2)",
+          [target,`${restrictionLabels[kind as keyof typeof restrictionLabels]}. Причина: ${reason}`]);
+        return {};
+      }
       case "createPost": case "editPost": case "deletePost": case "rejectPostDeletion": case "dismissReports":
       case "markPost": case "reportPost": case "reportComment": case "addComment": case "deleteComment": case "dismissCommentReports":
         return postAction(client,actor,body);

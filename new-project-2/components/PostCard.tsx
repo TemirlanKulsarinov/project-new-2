@@ -16,7 +16,7 @@ import TimeAgo from "@/components/TimeAgo";
 
 const stop = (e: React.MouseEvent) => e.stopPropagation();
 
-export default function PostCard({ post, review = false }: { post: Post; review?: boolean }) {
+export default function PostCard({ post, review = false, showRevealTime = false }: { post: Post; review?: boolean; showRevealTime?: boolean }) {
   const router = useRouter();
   const { users, currentUser, isModerator, reveal, blockedUserIds, blockedByUserIds } = useContext(AppContext);
   const author = users[post.userId];
@@ -71,6 +71,9 @@ export default function PostCard({ post, review = false }: { post: Post; review?
             </Link>
           )}
           {revealStyle && <RevealBadge />}
+          {showRevealTime && post.revealedAt && <span className="text-xs text-purple-700 dark:text-purple-300">
+            Раскрыт <TimeAgo ts={post.revealedAt} />
+          </span>}
           <TimeAgo ts={post.createdAt} className="text-sm text-gray-400 dark:text-neutral-500 truncate" />
         </div>
 

@@ -1,5 +1,6 @@
 "use client";
 import React, { useCallback, useContext, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppContext, AppNotification } from "@/context/AppContext";
 import TimeAgo from "@/components/TimeAgo";
@@ -19,6 +20,7 @@ export default function NotificationsBell() {
     const from = n.fromUserId ? users[n.fromUserId]?.username : undefined;
     if (n.type === "reveal") return `Автор поста ${title} раскрыт.`;
     if (n.type === "moderation") return n.detail ?? "Модератор рассмотрел жалобу.";
+    if (n.type === "message") return from ? `Новое сообщение от @${from}.` : "Новое сообщение.";
     if (n.type === "mention") return `@${from ?? "автор"} упомянул вас в комментарии ${title}.`;
     if (n.type === "comment") return `@${from ?? "кто-то"} оставил комментарий к вашему посту ${title}.`;
     const what = n.commentId ? "комментарий в посте" : "пост";
@@ -31,6 +33,7 @@ export default function NotificationsBell() {
     report: "bg-red-500",
     moderation: "bg-amber-500",
     mention: "bg-sky-500",
+    message: "bg-violet-500",
   };
 
   return (
@@ -57,6 +60,7 @@ export default function NotificationsBell() {
         <div className="account-menu absolute -right-8 sm:right-0 mt-2 w-[min(22rem,calc(100vw-2rem))] bg-white dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-2xl shadow-2xl overflow-hidden">
           <div className="px-4 py-3 flex items-center justify-between border-b border-gray-100 dark:border-neutral-800">
             <h2 className="font-bold text-black dark:text-white">Уведомления</h2>
+            <Link href="/settings#notifications" onClick={close} className="text-xs text-purple-600 dark:text-purple-300">Настроить</Link>
             {unreadCount > 0 && (
               <button onClick={() => markNotificationsRead()} className="text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline">
                 Прочитать все
@@ -74,6 +78,7 @@ export default function NotificationsBell() {
                 <button
                   onClick={() => {
                     markNotificationsRead(n.id);
+                    if (n.type === "message" && n.fromUserId && users[n.fromUserId]) router.push(`/messages/${users[n.fromUserId].username}`);
                     if (n.postId !== null) router.push(`/post/${n.postId}${n.type === "report" ? "?review=1" : ""}`);
                     setOpen(false);
                   }}

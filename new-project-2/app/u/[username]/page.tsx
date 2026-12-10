@@ -20,7 +20,7 @@ import { plural } from "@/lib/format";
 export default function ProfilePage() {
   const params = useParams<{ username: string }>();
   const { ready, posts, users, currentUser, isModerator, followerCounts, followingCounts, profileDetails, blockedUserIds, blockedByUserIds } = useContext(AppContext);
-  const [activeTab, setActiveTab] = useState<"posts" | "comments" | "reposts">("posts");
+  const [activeTab, setActiveTab] = useState<"posts" | "comments" | "reposts" | "history">("posts");
 
   const tabsRef = useRef<HTMLDivElement>(null);
 
@@ -83,6 +83,8 @@ export default function ProfilePage() {
     [posts, profileId, currentUser.id, hideProfile, isModerator, blockedUserIds, blockedByUserIds]
   );
 
+  const [historyFilter,setHistoryFilter] = useState("all");
+  const isMe = profileId === currentUser.id;
   const stats = useMemo(() => {
     if (!profileId) return null;
     return {
@@ -200,7 +202,8 @@ export default function ProfilePage() {
           ["posts", "Посты", stats.posts],
           ["comments", "Комментарии", stats.comments],
           ["reposts", "Репосты", profileReposts.length],
-        ] as const).map(([id, label, count]) => (
+          ["history", "Раскрытия", profilePosts.length],
+        ] as const).filter(([id])=>id !== "history" || isMe).map(([id, label, count]) => (
           <button
             key={id}
             role="tab"
@@ -232,6 +235,25 @@ export default function ProfilePage() {
           )) : (
             <p className="py-10 text-center text-sm text-gray-500 dark:text-neutral-500">Пользователь пока не опубликовал постов.</p>
           )
+        ) : activeTab === "history" && isMe ? (
+          <section className="space-y-3 p-5">
+            <h2 className="font-bold">История раскрытий</h2>
+            <select aria-label="Статус публикации" value={historyFilter} onChange={(event)=>setHistoryFilter(event.target.value)}
+              className="rounded-lg bg-gray-100 p-2 text-sm dark:bg-neutral-900">
+              <option value="all">Все статусы</option><option value="waiting">Ждут раскрытия</option>
+              <option value="revealed">Раскрыты</option><option value="public">Открыты сразу</option>
+            </select>
+            {profilePosts.map((post) => {
+              const status = post.isAnonymous ? "waiting" : post.revealMode === "public" ? "public" : "revealed";
+              if (historyFilter !== "all" && historyFilter !== status) return null;
+              return <div key={post.id} className="flex flex-wrap justify-between gap-2 border-b border-gray-200 py-2 text-sm dark:border-neutral-800">
+                <Link href={`/post/${post.id}`} className="font-semibold hover:underline">{post.title}</Link>
+                <span>{status === "waiting" ? "Ждёт раскрытия" : status === "public" ? "Открыт сразу" :
+                  post.revealedAt ? `Раскрыт ${new Date(post.revealedAt).toLocaleString("ru-RU")}` : "Раскрыт"}</span>
+              </div>;
+            })}
+            {!profilePosts.length && <p className="text-sm text-gray-500">У вас пока нет постов.</p>}
+          </section>
         ) : activeTab === "comments" ? (
           profileComments.length ? profileComments.map(({ post, comment }) => (
             <article key={`${post.id}-${comment.id}`} className="border-b border-gray-200 px-5 py-4 dark:border-neutral-800">

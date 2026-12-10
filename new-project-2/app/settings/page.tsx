@@ -2,6 +2,7 @@
 import React, { useContext, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppContext, type User } from "@/context/AppContext";
+import { preferenceKinds } from "@/lib/social";
 import Avatar from "@/components/Avatar";
 import BackBar from "@/components/BackBar";
 import PostSkeleton from "@/components/PostSkeleton";
@@ -9,11 +10,19 @@ import { cardClass, inputClass, labelClass, primaryBtn } from "@/lib/ui";
 
 // Настройки профиля (адрес /settings)
 export default function SettingsPage() {
-  const { ready, currentUser } = useContext(AppContext);
+  const { ready, currentUser, preferences, setNotificationKind } = useContext(AppContext);
   return (
     <div className={cardClass}>
       <BackBar />
       {ready ? <SettingsForm key={currentUser.id} currentUser={currentUser} /> : <PostSkeleton />}
+      {ready && <fieldset id="notifications" className="mx-auto grid max-w-lg gap-3 border-t border-gray-200 p-5 dark:border-neutral-800">
+        <legend className="text-lg font-bold">Уведомления</legend>
+        {preferenceKinds.map((kind) => <label key={kind} className="flex items-center gap-3 text-sm">
+          <input type="checkbox" checked={!preferences.disabled.includes(kind)}
+            onChange={(event) => setNotificationKind(kind,event.currentTarget.checked)} />
+          {{reveal:"Раскрытия авторов",comment:"Комментарии и ответы",mention:"Упоминания",message:"Личные сообщения"}[kind]}
+        </label>)}
+      </fieldset>}
     </div>
   );
 }

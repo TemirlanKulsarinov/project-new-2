@@ -115,10 +115,85 @@ function PendingMediaPreview({ file, onRemove }: { file: File; onRemove: () => v
 export default function NewPostPage() {
   const { ready, currentUser } = useContext(AppContext);
   if (!ready) return <div className={`${cardClass} p-5`}>Загрузка черновика…</div>;
-  return <PostComposer key={currentUser.id} userId={currentUser.id} />;
+  return <DraftWorkspace key={currentUser.id} userId={currentUser.id} />;
 }
 
-function PostComposer({ userId }: { userId: number }) {
+type DraftSummary = {id: string; title: string; updatedAt: number};
+
+function listDrafts(userId: number): DraftSummary[] {
+  const prefix = `${DRAFT_KEY}:${userId}`;
+  try {
+    return Object.keys(localStorage).flatMap((key) => {
+      if (key !== prefix && !key.startsWith(`${prefix}:`)) return [];
+      try {
+        const draft = JSON.parse(localStorage.getItem(key) ?? "{}");
+        return [{id:key.slice(DRAFT_KEY.length + 1),title:String(draft.title || draft.body || "Без заголовка"),updatedAt:Number(draft.updatedAt) || 0}];
+      } catch { return []; }
+    }).sort((a,b)=>b.updatedAt-a.updatedAt);
+  } catch { return []; }
+}
+
+function DraftWorkspace({userId}: {userId: number}) {
+  const [drafts,setDrafts] = useState<DraftSummary[]>([]);
+  const [selected,setSelected] = useState(String(userId));
+  const [busy,setBusy] = useState(false);
+  const refresh = () => setDrafts(listDrafts(userId));
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDrafts(listDrafts(userId)),0);
+    return () => window.clearTimeout(timer);
+  }, [userId]);
+
+  return <>
+    <section className={`${cardClass} mb-3 space-y-3 p-4`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-bold">Черновики на этом устройстве</h2>
+        <button type="button" className={primaryBtn} disabled={busy}
+          onClick={()=>setSelected(`${userId}:${crypto.randomUUID()}`)}>Новый черновик</button>
+      </div>
+      {drafts.length > 0 && <ul className="divide-y divide-gray-200 dark:divide-neutral-800">{drafts.map((draft) =>
+        <li key={draft.id} className="flex items-center gap-3 py-2">
+          <DraftThumbnail key={draft.updatedAt} id={draft.id} />
+          <button type="button" disabled={busy} aria-pressed={selected===draft.id} onClick={()=>setSelected(draft.id)}
+            className="min-w-0 flex-1 text-left text-sm hover:underline">
+            <span className="block truncate font-semibold">{draft.title}</span>
+            {draft.updatedAt>0 && <span className="text-xs text-gray-500">{new Date(draft.updatedAt).toLocaleString("ru-RU")}</span>}
+          </button>
+          <button type="button" disabled={busy} className="text-sm text-red-500" onClick={async () => {
+            if (!window.confirm("Удалить этот черновик?")) return;
+            setBusy(true);
+            try {
+              await saveDraftMedia(draft.id,[]);
+              localStorage.removeItem(`${DRAFT_KEY}:${draft.id}`);
+              if(selected===draft.id) setSelected(`${userId}:${crypto.randomUUID()}`);
+              refresh();
+            } catch { window.alert("Не удалось удалить черновик."); }
+            finally { setBusy(false); }
+          }}>Удалить</button>
+        </li>)}</ul>}
+    </section>
+    <PostComposer key={selected} draftId={selected} onDraftChange={refresh} onPublishing={setBusy} />
+  </>;
+}
+
+function DraftThumbnail({id}: {id: string}) {
+  const [source,setSource] = useState("");
+  useEffect(() => {
+    let active = true;
+    let url = "";
+    void loadDraftMedia(id).then((files) => {
+      const image = files.find((file) => file.type.startsWith("image/"));
+      if (active && image) {
+        url = URL.createObjectURL(image);
+        setSource(url);
+      }
+    }).catch(()=>{});
+    return () => { active=false; if (url) URL.revokeObjectURL(url); };
+  }, [id]);
+  // eslint-disable-next-line @next/next/no-img-element
+  return source ? <img src={source} alt="" className="h-9 w-9 rounded object-cover" /> : null;
+}
+
+function PostComposer({ draftId, onDraftChange, onPublishing }: { draftId: string; onDraftChange: () => void; onPublishing: (busy: boolean) => void }) {
   const router = useRouter();
   const { addPost } = useContext(AppContext);
 
@@ -134,13 +209,13 @@ function PostComposer({ userId }: { userId: number }) {
   const [draftError, setDraftError] = useState("");
   const mediaInput = useRef<HTMLInputElement>(null);
   const draftWrites = useRef(Promise.resolve());
-  const textKey = `${DRAFT_KEY}:${userId}`;
+  const textKey = `${DRAFT_KEY}:${draftId}`;
 
   useEffect(() => {
     let active = true;
     const restore = async () => {
       try {
-        const legacy = !localStorage.getItem(textKey) && localStorage.getItem(DRAFT_KEY);
+        const legacy = !draftId.includes(":") && !localStorage.getItem(textKey) && localStorage.getItem(DRAFT_KEY);
         if (legacy) {
           localStorage.setItem(textKey, legacy);
           localStorage.removeItem(DRAFT_KEY);
@@ -158,7 +233,7 @@ function PostComposer({ userId }: { userId: number }) {
         setDraftError("Не удалось открыть текст черновика.");
       }
       try {
-        const files = await loadDraftMedia(userId);
+        const files = await loadDraftMedia(draftId);
         if (active) setMediaFiles(files);
       } catch {
         if (active) setDraftError("Не удалось открыть вложения черновика.");
@@ -170,19 +245,20 @@ function PostComposer({ userId }: { userId: number }) {
     };
     void restore();
     return () => { active = false; };
-  }, [textKey, userId]);
+  }, [textKey, draftId]);
 
-  const saveText = (nextTitle: string, nextBody: string, nextThreshold: number, mode = revealMode, minutes = revealMinutes) => {
+  const saveText = (nextTitle: string, nextBody: string, nextThreshold: number, mode = revealMode, minutes = revealMinutes, files = mediaFiles) => {
     setTitle(nextTitle);
     setBody(nextBody);
     setRevealLikes(nextThreshold);
     setRevealMode(mode);
     setRevealMinutes(minutes);
     try {
-      if (!nextTitle && !nextBody && nextThreshold === 5 && mode === "likes") localStorage.removeItem(textKey);
+      if (!nextTitle && !nextBody && nextThreshold === 5 && mode === "likes" && !files.length) localStorage.removeItem(textKey);
       else localStorage.setItem(textKey, JSON.stringify({
-        title: nextTitle, body: nextBody, revealLikes: nextThreshold, revealMode: mode, revealMinutes: minutes,
+        title: nextTitle, body: nextBody, revealLikes: nextThreshold, revealMode: mode, revealMinutes: minutes, updatedAt: Date.now(),
       }));
+      onDraftChange();
     } catch {
       setDraftError("Не удалось сохранить текст черновика.");
     }
@@ -190,8 +266,9 @@ function PostComposer({ userId }: { userId: number }) {
 
   const updateMedia = (files: File[]) => {
     setMediaFiles(files);
-    draftWrites.current = saveDraftMedia(userId, files)
+    draftWrites.current = saveDraftMedia(draftId, files)
       .catch(() => setDraftError("Не удалось сохранить вложения черновика."));
+    saveText(title,body,revealLikes,revealMode,revealMinutes,files);
   };
 
   const addMediaFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -220,6 +297,7 @@ function PostComposer({ userId }: { userId: number }) {
     const likes = Math.min(100, Math.max(1, Math.floor(revealLikes) || 1));
     if (!draftLoaded || !title.trim() || !body.trim() || publishing) return;
     setPublishing(true);
+    onPublishing(true);
     setMediaError("");
     try {
       await draftWrites.current;
@@ -227,15 +305,16 @@ function PostComposer({ userId }: { userId: number }) {
         ...file, kind: file.mimeType.split("/")[0] as PostMedia["kind"],
       }));
       const id = await addPost(title.trim(), body.trim(), {mode: revealMode, likes, minutes: revealMinutes}, media);
-      if (id === undefined) { setPublishing(false); return; }
+      if (id === undefined) { setPublishing(false); onPublishing(false); return; }
       try {
         localStorage.removeItem(textKey);
       } catch {}
-      await saveDraftMedia(userId, []).catch(() => {});
+      await saveDraftMedia(draftId, []).catch(() => {});
       router.push(`/post/${id}`);
     } catch (error) {
       setMediaError(error instanceof Error ? error.message : "Не удалось сохранить вложения. Попробуйте ещё раз.");
       setPublishing(false);
+      onPublishing(false);
     }
   };
 

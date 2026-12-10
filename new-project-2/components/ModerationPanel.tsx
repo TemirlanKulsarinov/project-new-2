@@ -1,7 +1,8 @@
 "use client";
-import React, { useContext } from "react";
+import React, { useContext, useState } from "react";
 import Link from "next/link";
 import { AccountReport, AppContext, Report } from "@/context/AppContext";
+import { restrictionLabels, type RestrictionKind } from "@/lib/social";
 import ModerationStats from "@/components/ModerationStats";
 import ModerationTrends from "@/components/ModerationTrends";
 import PostCard from "@/components/PostCard";
@@ -97,6 +98,7 @@ export default function ModerationPanel() {
       </div>
 
       <ModerationStats />
+      <AccountRestrictionsPanel />
       <ModerationTrends />
 
       <section aria-labelledby="deletion-requests" className="border-b border-gray-200 dark:border-neutral-800">
@@ -252,4 +254,56 @@ export default function ModerationPanel() {
       )}
     </div>
   );
+}
+
+
+function AccountRestrictionsPanel() {
+  const {users,restrictions,restrictAccount} = useContext(AppContext);
+  const [userId,setUserId] = useState(0);
+  const [kind,setKind] = useState<RestrictionKind>("warning");
+  const [reason,setReason] = useState("");
+  const [hours,setHours] = useState(24);
+  const [permanent,setPermanent] = useState(false);
+  const [pending,setPending] = useState(false);
+
+  return <section className="space-y-4 border-b border-gray-200 p-5 dark:border-neutral-800">
+    <h2 className="text-lg font-bold">Меры модерации</h2>
+    <form className="grid gap-3 sm:grid-cols-2" onSubmit={async (event) => {
+      event.preventDefault();
+      if (pending || !userId || !reason.trim() || kind === "ban" && !window.confirm("Заблокировать этот аккаунт?")) return;
+      setPending(true);
+      if (await restrictAccount(userId,kind,reason.trim(),kind === "ban" && permanent ? undefined : hours)) setReason("");
+      setPending(false);
+    }}>
+      <label className="grid gap-1 text-sm">Аккаунт
+        <select value={userId || ""} required onChange={(e)=>setUserId(Number(e.target.value))} className="rounded-lg bg-gray-100 p-2 dark:bg-neutral-900">
+          <option value="">Выбрать аккаунт</option>
+          {Object.values(users).filter((user)=>user.role==="user").sort((a,b)=>a.username.localeCompare(b.username))
+            .map((user)=><option key={user.id} value={user.id}>@{user.username}</option>)}
+        </select>
+      </label>
+      <label className="grid gap-1 text-sm">Мера
+        <select value={kind} onChange={(e)=>setKind(e.target.value as RestrictionKind)} className="rounded-lg bg-gray-100 p-2 dark:bg-neutral-900">
+          {Object.entries(restrictionLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+      {kind === "ban" && <label className="text-sm"><input type="checkbox" checked={permanent} onChange={(e)=>setPermanent(e.target.checked)} /> Бессрочно</label>}
+      {kind !== "warning" && !(kind === "ban" && permanent) && <label className="text-sm">Срок в часах
+        <input type="number" min={1} max={8760} required value={hours} onChange={(e)=>setHours(Number(e.target.value))} className="ml-2 rounded-lg bg-gray-100 p-2 dark:bg-neutral-900" />
+      </label>}
+      <label className="grid gap-1 text-sm sm:col-span-2">Причина
+        <textarea required maxLength={300} value={reason} onChange={(e)=>setReason(e.target.value)} className="rounded-lg bg-gray-100 p-2 dark:bg-neutral-900" />
+      </label>
+      <button className="rounded-lg bg-purple-700 p-2 text-sm font-semibold text-white disabled:opacity-50" disabled={pending || !userId || !reason.trim()}>Применить меру</button>
+    </form>
+    <h3 className="font-semibold">История ограничений</h3>
+    {restrictions.length ? <ul className="divide-y divide-gray-200 dark:divide-neutral-800">{restrictions.map((item)=>
+      <li key={item.id} className="space-y-1 py-2 text-sm">
+        <strong>{restrictionLabels[item.kind]} · @{users[item.userId]?.username}</strong>
+        <div>{item.reason}</div>
+        <div className="text-xs text-gray-500"><TimeAgo ts={item.createdAt} />
+          {item.endsAt ? ` · до ${new Date(item.endsAt).toLocaleString("ru-RU")}` : item.kind === "ban" ? " · бессрочно" : ""}
+        </div>
+      </li>)}</ul> : <p className="text-sm text-gray-500">Мер пока нет.</p>}
+  </section>;
 }

@@ -9,7 +9,7 @@ import PostSkeleton from "@/components/PostSkeleton";
 import { cardClass } from "@/lib/ui";
 
 
-type Tab = "all" | "following" | "anon" | "revealed";
+type Tab = "all" | "following" | "anon" | "revealed" | "recent";
 type FeedPeriod = TrendPeriod | "all";
 type Sort = "trending" | "new" | "popular" | "discussed";
 
@@ -18,6 +18,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "following", label: "Подписки" },
   { id: "anon", label: "Анонимные" },
   { id: "revealed", label: "Раскрытые" },
+  { id: "recent", label: "Недавно раскрылись" },
 ];
 const SORTS: Sort[] = ["trending", "new", "popular", "discussed"];
 const PAGE_SIZE = 8;
@@ -77,6 +78,14 @@ export default function ExplorePage() {
     (post) => !blockedUserIds.includes(post.userId) && !blockedByUserIds.includes(post.userId)
   ), [posts, blockedUserIds, blockedByUserIds]);
   const visiblePosts = useMemo(() => {
+    if (tab === "recent") {
+      const today = now ?? new Date();
+      const start = period === "today"
+        ? new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()
+        : today.getTime() - 7 * 86_400_000;
+      return availablePosts.filter((post) => !post.isAnonymous && post.revealMode !== "public" && (post.revealedAt ?? 0) >= start)
+        .sort((a,b) => (b.revealedAt ?? 0) - (a.revealedAt ?? 0));
+    }
     const list = availablePosts.filter((post) => {
       if (tab === "following") return !post.isAnonymous && followingIds.includes(post.userId);
       if (tab === "anon") return post.isAnonymous;
@@ -155,15 +164,15 @@ export default function ExplorePage() {
                 style={{ "--glass-index": TABS.findIndex(({ id }) => id === tab) } as React.CSSProperties}>
                 <span className="glass-slider-indicator" aria-hidden="true" />
                 {TABS.map(({ id, label }) => (
-                  <button type="button" key={id} aria-pressed={tab === id}
-                    onClick={() => { setTab(id); setLimit(PAGE_SIZE); }} className="glass-nav-link">
-                    {label}
+                  <button type="button" key={id} aria-pressed={tab === id} aria-label={label}
+                    onClick={() => { setTab(id); if (id === "recent") setPeriod("week"); setLimit(PAGE_SIZE); }} className="glass-nav-link">
+                    {id === "recent" ? "Недавние" : label}
                   </button>
                 ))}
               </div>
             </div>
             <div className="feed-sort-options">
-              <label>
+              {tab !== "recent" && <label>
                 Сортировка
                 <select
                   value={sort}
@@ -174,12 +183,12 @@ export default function ExplorePage() {
                   <option value="popular">Популярные</option>
                   <option value="discussed">Обсуждаемые</option>
                 </select>
-              </label>
+              </label>}
               <label>
                 Период
-                <select value={period} onChange={(e) => { setPeriod(e.target.value as FeedPeriod); setLimit(PAGE_SIZE); }}>
-                  <option value="all">За всё время</option>
-                  {PERIODS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                <select value={tab === "recent" && period !== "today" ? "week" : period} onChange={(e) => { setPeriod(e.target.value as FeedPeriod); setLimit(PAGE_SIZE); }}>
+                  {tab !== "recent" && <option value="all">За всё время</option>}
+                  {(tab === "recent" ? PERIODS.filter(({id}) => id !== "month") : PERIODS).map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
                 </select>
               </label>
             </div>
@@ -195,11 +204,11 @@ export default function ExplorePage() {
             <PostSkeleton />
           </>
         )}
-        {ready && shown.map((post) => <PostCard key={post.id} post={post} />)}
+        {ready && shown.map((post) => <PostCard key={post.id} post={post} showRevealTime={tab === "recent"} />)}
         {ready && visiblePosts.length === 0 && (
           <div className="text-center py-16 px-5">
             <p className="text-gray-500 dark:text-neutral-500 mb-4">
-              {tab === "following" && period === "all"
+              {tab === "recent" ? "За этот период авторы ещё не раскрывались." : tab === "following" && period === "all"
                 ? followingIds.length === 0
                   ? "Вы пока ни на кого не подписаны. Найдите интересных авторов и настройте свою ленту."
                   : "У авторов, на которых вы подписаны, пока нет раскрытых постов."
