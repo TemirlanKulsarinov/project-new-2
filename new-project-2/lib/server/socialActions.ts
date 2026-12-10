@@ -179,10 +179,10 @@ async function postAction(client: PoolClient, actor: SocialActor, body: Input) {
         `, [post.id]);
         if (result.rowCount) {
           await client.query(`
-            INSERT INTO public.notifications (account_id,post_id,kind)
-            SELECT $2::int,$1::int,'reveal' UNION SELECT account_id,$1::int,'reveal'
+            INSERT INTO public.notifications (account_id,post_id,kind,detail)
+            SELECT $2::int,$1::int,'reveal',$3::text UNION SELECT account_id,$1::int,'reveal',$3::text
             FROM public.post_interactions WHERE post_id=$1 AND kind='watch'
-          `, [post.id, post.author_id]);
+          `, [post.id, post.author_id, post.title]);
           return { revealed: true };
         }
       }

@@ -48,12 +48,12 @@ export async function revealDuePosts(client: PoolClient) {
     WITH opened AS (
       UPDATE public.posts SET revealed_at = now()
       WHERE reveal_mode = 'time' AND revealed_at IS NULL AND reveal_at <= now()
-      RETURNING id, author_id
+      RETURNING id, author_id, title
     )
-    INSERT INTO public.notifications (account_id, post_id, kind)
-    SELECT author_id, id, 'reveal' FROM opened
+    INSERT INTO public.notifications (account_id, post_id, kind, detail)
+    SELECT author_id, id, 'reveal', title FROM opened
     UNION
-    SELECT account_id, opened.id, 'reveal' FROM opened
+    SELECT account_id, opened.id, 'reveal', opened.title FROM opened
     JOIN public.post_interactions ON post_id = opened.id AND kind = 'watch'
   `);
 }

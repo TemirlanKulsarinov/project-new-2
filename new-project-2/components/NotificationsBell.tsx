@@ -2,6 +2,7 @@
 import React, { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AppContext, AppNotification } from "@/context/AppContext";
+import Avatar from "@/components/Avatar";
 import TimeAgo from "@/components/TimeAgo";
 import { restrictionLabels } from "@/lib/social";
 import { useDismiss } from "@/lib/useModal";
@@ -27,7 +28,8 @@ export default function NotificationsBell() {
 
   const describe = (n: AppNotification) => {
     const post = posts.find((p) => p.id === n.postId);
-    const title = post ? ` «${post.title}»` : "";
+    const name = post?.title ?? (n.type === "reveal" ? n.detail : undefined);
+    const title = name ? ` «${name}»` : "";
     const from = n.fromUserId ? users[n.fromUserId]?.username : undefined;
     if (n.type === "reveal") return `Автор поста${title} раскрыт.`;
     if (n.type === "moderation") return n.detail ?? "Модератор рассмотрел жалобу.";
@@ -60,10 +62,14 @@ export default function NotificationsBell() {
   const restriction = selected && restrictionKind ? restrictions.find(item =>
     item.kind === restrictionKind && item.reason === reason && Math.abs(item.createdAt-selected.createdAt)<1000) : undefined;
   const post = selected && posts.find(item => item.id === selected.postId);
+  const reveal = selected?.type === "reveal";
+  const postTitle = post?.title ?? (reveal ? selected?.detail : undefined);
+  const author = reveal && post && !post.isAnonymous ? users[post.userId] : undefined;
+  const relatedComment = selected?.commentId && post ? post.comments.find(comment => comment.id === selected.commentId) : undefined;
   const group = selected && groupMention(selected);
   const sender = selected?.fromUserId ? users[selected.fromUserId] : undefined;
   const postLink = selected && post
-    ? `/post/${post.id}${selected.type === "report" ? "?review=1" : ""}${selected.commentId && post.comments.some(comment => comment.id === selected.commentId) ? `#comment-${selected.commentId}` : ""}`
+    ? `/post/${post.id}${selected.type === "report" ? "?review=1" : ""}${relatedComment ? `#comment-${relatedComment.id}` : ""}`
     : null;
   const action = postLink ? {href:postLink,label:"Открыть пост"}
     : group ? {href:`/messages/group/${group}`,label:"Открыть переписку"}
@@ -144,11 +150,24 @@ export default function NotificationsBell() {
           </div>
           <h2 id={titleId} className="break-words text-xl font-bold">{decision ?? titles[selected.type]}</h2>
           <div id={detailId} className="space-y-2 text-sm text-gray-700 dark:text-neutral-300">
-            {reason !== undefined ? <div className="rounded-xl bg-gray-100 p-3 dark:bg-neutral-800">
+            {!reveal && (reason !== undefined ? <div className="rounded-xl bg-gray-100 p-3 dark:bg-neutral-800">
               <p className="font-semibold">Причина</p>
               <p className="whitespace-pre-wrap break-words">{reason}</p>
-            </div> : <p className="whitespace-pre-wrap break-words">{describe(selected)}</p>}
-            {restriction?.endsAt != null && <p>Действует до {new Intl.DateTimeFormat("ru-RU",{dateStyle:"medium",timeStyle:"short"}).format(restriction.endsAt)}</p>}
+            </div> : <p className="whitespace-pre-wrap break-words">{describe(selected)}</p>)}
+            {postTitle && <div className="space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-3.5 dark:border-neutral-700 dark:bg-neutral-800">
+              <p className="text-xs font-semibold text-gray-500 dark:text-neutral-400">Публикация</p>
+              <p className="break-words font-semibold text-gray-950 dark:text-white">{postTitle}</p>
+              {author && <Link href={`/u/${author.username}`} onClick={closeDetail}
+                className="flex w-fit max-w-full items-center gap-2 font-medium text-purple-700 hover:underline dark:text-purple-300">
+                <Avatar src={author.image} alt="" sizeClass="size-7" />
+                <span className="truncate">@{author.username}</span>
+              </Link>}
+              {post && <p className="line-clamp-3 whitespace-pre-wrap break-words">{post.body}</p>}
+              {relatedComment && <blockquote className="line-clamp-3 whitespace-pre-wrap break-words border-l-2 border-purple-400 pl-2">{relatedComment.text}</blockquote>}
+            </div>}
+            {reveal && !post && <p className="text-gray-500 dark:text-neutral-400">Публикация больше недоступна.</p>}
+            {restriction?.liftedAt != null ? <p>Ограничение снято.</p>
+              : restriction?.endsAt != null && <p>Срок ограничения до {new Intl.DateTimeFormat("ru-RU",{dateStyle:"medium",timeStyle:"short"}).format(restriction.endsAt)}</p>}
           </div>
           <div className="flex flex-wrap justify-end gap-2 text-sm">
             <button type="button" onClick={closeDetail} className="rounded-full border border-gray-200 px-4 py-2 font-semibold dark:border-neutral-700">Закрыть</button>
