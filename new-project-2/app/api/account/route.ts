@@ -1,8 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
+import { cleanupDeletedAccountMedia, permanentlyDeleteAccount } from "@/lib/server/accountDeletion";
+import { SocialError } from "@/lib/server/social";
 import { originAllowed } from "@/lib/server/requests";
 import {
   accountPayload, allowAttempt, database, digest, endSessions, getAccountId,
-  hashPassword, MAX_SAVED_SESSIONS, passwordMatches, SAVED_SESSIONS_COOKIE,
+  hashPassword, MAX_SAVED_SESSIONS, profileIdOffset, passwordMatches, SAVED_SESSIONS_COOKIE,
   savedSessions, SESSION_COOKIE, SESSION_SECONDS, startSession,
 } from "@/lib/server/accounts";
 
@@ -68,12 +70,42 @@ function profileFields(body: Record<string, unknown>) {
 
 export async function GET(request: NextRequest) {
   const { id, saved } = await browserSession(request);
+  if (id !== undefined) after(cleanupDeletedAccountMedia);
   return reply(id === undefined ? guest : await accountPayload(id, saved));
 }
 
 export async function POST(request: NextRequest) {
   if (!originAllowed(request)) return reply({ error: "Запрос отклонён." }, 403);
   const body = await fields(request);
+  if (body?.action === "deleteSelf" || body?.action === "deleteOther") {
+    const self = body.action === "deleteSelf";
+    const session = await browserSession(request);
+    if (session.id === undefined) return reply({error:"Войдите снова."},401);
+    const username = value(body,"username").trim().toLowerCase().replace(/^@/,"");
+    const reason = self ? undefined : value(body,"reason").trim();
+    const target = self ? session.id : typeof body.userId === "number" ? body.userId-profileIdOffset : 0;
+    if (!username || !Number.isInteger(target) || target<1 || target>2147483647 ||
+        (!self && (target===session.id || !reason || reason.length>300)))
+      return reply({error:"Проверьте логин и причину удаления."},400);
+    try {
+      if (self) {
+        const password = value(body,"password");
+        if (password.length<8 || password.length>128) return reply({error:"Введите пароль аккаунта."},400);
+        if (!await allowAttempt(`delete-account:${session.id}`,5)) return reply({error:"Слишком много попыток. Повторите через 15 минут."},429);
+        const {rows:[account]} = await database().query<{password_hash:string}>("SELECT password_hash FROM public.accounts WHERE id=$1",[session.id]);
+        if (!await passwordMatches(password,account?.password_hash)) return reply({error:"Неверный пароль."},401);
+      }
+      await permanentlyDeleteAccount(session.id,target,username,reason);
+      after(cleanupDeletedAccountMedia);
+      if (!self) return reply({ok:true});
+      const [next,...remaining] = session.saved;
+      return sessionReply(request,reply({ok:true,switched:Boolean(next)}),next?.token ?? "",remaining);
+    } catch (error) {
+      if (error instanceof SocialError) return reply({error:error.message},error.status);
+      console.error("Delete account:",error);
+      return reply({error:"Не удалось удалить аккаунт. Попробуйте ещё раз."},500);
+    }
+  }
   if (body?.action === "switch") {
     const session = await browserSession(request);
     if (session.id === undefined) return reply({ error: "Войдите снова, чтобы сменить аккаунт." }, 401);

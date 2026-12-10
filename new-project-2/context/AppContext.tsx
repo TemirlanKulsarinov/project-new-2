@@ -336,6 +336,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const response = await fetch("/api/social", { cache: "no-store" });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
+        if (request === syncSequence.current && response.status === 401) {
+          socialRef.current = emptySocial;
+          setSocial(emptySocial);
+          setUsers({});
+          setCurrentUserId(guestUser.id);
+          setSavedAccounts([]);
+          setReveal(null);
+          setSocialStatus("loading");
+          setAuthStatus("guest");
+          return;
+        }
         if (request === syncSequence.current && response.status === 403) {
           setSocialError(body.error ?? "Доступ ограничен.");
           setSocialStatus("error");

@@ -21,3 +21,21 @@ export function storageRequest(id: string, method: "GET" | "POST" | "DELETE", op
     cache:"no-store",
   });
 }
+
+export function removeStorageObjects(ids: string[]) {
+  const base = process.env.SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_STORAGE_KEY?.trim();
+  if (!base || !key) throw new SocialError("Хранилище не настроено.",503);
+  const url = new URL(`/storage/v1/object/${bucket}`,base);
+  if (url.protocol !== "https:") throw new SocialError("Storage требует HTTPS.",503);
+  return fetch(url,{
+    method:"DELETE",
+    body:JSON.stringify({prefixes:ids}),
+    headers:{
+      apikey:key, "Content-Type":"application/json",
+      ...(key.startsWith("sb_secret_") ? {} : {Authorization:`Bearer ${key}`}),
+    },
+    signal:AbortSignal.timeout(10000),
+    cache:"no-store",
+  });
+}

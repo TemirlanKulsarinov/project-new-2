@@ -3,6 +3,7 @@ import React, { useContext, useState } from "react";
 import Link from "next/link";
 import { AccountReport, AppContext, Report } from "@/context/AppContext";
 import { restrictionLabels, type RestrictionKind } from "@/lib/social";
+import AccountDeletion from "@/components/AccountDeletion";
 import ModerationStats from "@/components/ModerationStats";
 import ModerationTrends from "@/components/ModerationTrends";
 import PostCard from "@/components/PostCard";
@@ -121,6 +122,7 @@ export default function ModerationPanel() {
 
       <ModerationStats />
       <AccountRestrictionsPanel />
+      <AccountDeletion moderation />
       <div className="border-b border-gray-200 p-5 dark:border-neutral-800">
         <Link href="/appeals" className="font-semibold underline">Рассмотреть апелляции</Link>
       </div>
@@ -273,7 +275,7 @@ export default function ModerationPanel() {
         <h2 className="mb-3 text-lg font-bold">Журнал решений</h2>
         {moderationLog.length ? <ul className="space-y-3">
           {moderationLog.map((decision) => <li key={decision.id} className="border-b border-gray-100 pb-2 text-sm dark:border-neutral-800">
-            <div className="flex flex-wrap gap-x-3"><strong>{decisions[decision.decision]}</strong><TimeAgo ts={decision.createdAt} /></div>
+            <div className="flex flex-wrap gap-x-3"><strong>{decision.targetKind === "account" && decision.decision === "delete" ? "Аккаунт удалён" : decisions[decision.decision]}</strong><TimeAgo ts={decision.createdAt} /></div>
             <span>{decision.reason}</span>
           </li>)}
         </ul> : <p className="text-sm text-gray-500">Решений пока нет.</p>}

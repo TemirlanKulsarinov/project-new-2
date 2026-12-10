@@ -184,3 +184,19 @@ export function saveDraftMedia(userId: number | string, files: File[]): Promise<
   draftWrite = write.catch(() => {});
   return write;
 }
+
+export async function clearAccountDraftMedia(userId: number): Promise<void> {
+  if (!isIndexedDbAvailable()) return;
+  await draftWrite;
+  await runTransaction("readwrite",{error:"Не удалось удалить локальные вложения черновиков."},store => {
+    const request = store.openKeyCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const key = cursor.primaryKey;
+      if (typeof key === "string" && (key === `draft:${userId}` ||
+          key.startsWith(`draft:${userId}:`) || key.startsWith(`draft:chat:${userId}:`))) store.delete(key);
+      cursor.continue();
+    };
+  });
+}

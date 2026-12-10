@@ -4,6 +4,7 @@ import React, { useContext, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppContext, type User } from "@/context/AppContext";
 import { preferenceKinds } from "@/lib/social";
+import AccountDeletion from "@/components/AccountDeletion";
 import Avatar from "@/components/Avatar";
 import BackBar from "@/components/BackBar";
 import PostSkeleton from "@/components/PostSkeleton";
@@ -24,6 +25,7 @@ export default function SettingsPage() {
           {{reveal:"Раскрытия авторов",comment:"Комментарии и ответы",mention:"Упоминания",message:"Личные сообщения"}[kind]}
         </label>)}
       </fieldset>}
+      {ready && <AccountDeletion key={currentUser.id} />}
       {ready && <Link href="/appeals" className="block p-5 font-semibold underline">Ограничения и апелляции</Link>}
     </div>
   );

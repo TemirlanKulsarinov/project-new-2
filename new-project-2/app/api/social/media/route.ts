@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { database } from "@/lib/server/accounts";
 import { originAllowed } from "@/lib/server/requests";
 import { SocialError, socialActor } from "@/lib/server/social";
-import { storageRequest } from "@/lib/server/socialStorage";
+import { removeStorageObjects, storageRequest } from "@/lib/server/socialStorage";
 
 const max = 25 * 1024 * 1024;
 
@@ -28,14 +28,15 @@ export async function POST(request: NextRequest) {
       console.error("Storage upload:",response.status);
       throw new SocialError("Хранилище не приняло вложение.",502);
     }
-    await db.query("UPDATE public.social_media SET ready=true WHERE id=$1",[id]);
+    const updated = await db.query("UPDATE public.social_media SET ready=true WHERE id=$1",[id]);
+    if (!updated.rowCount) throw new SocialError("Аккаунт больше недоступен.",410);
     return NextResponse.json({id,name,mimeType,size:file.size,remote:true},{status:201});
   } catch (error) {
     if (id) {
       const failedId = id;
       await Promise.allSettled([
         database().query("DELETE FROM public.social_media WHERE id=$1 AND NOT ready",[failedId]),
-        Promise.resolve().then(()=>storageRequest(failedId,"DELETE")),
+        Promise.resolve().then(()=>removeStorageObjects([failedId])),
       ]);
     }
     if (!(error instanceof SocialError)) console.error("Media API:",error);
