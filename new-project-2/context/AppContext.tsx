@@ -53,6 +53,7 @@ export interface Post {
   userId: number;
   title: string;
   body: string;
+  afterword?: string | null;
   likes: number;
   likedBy: number[]; // кто из пользователей поставил лайк
   isAnonymous: boolean;
@@ -210,7 +211,8 @@ interface AppContextType {
   unblockUser: (userId: number) => void;
   reportUser: (userId: number, reason: string) => void;
   dismissAccountReports: (userId: number, reason: string) => void;
-  sendMessage: (userId: number, text: string, replyToId?: number, attachments?: FileAttachment[]) => Promise<boolean>;
+  addAfterword: (postId: number, text: string) => Promise<boolean>;
+  sendMessage: (userId: number, text: string, replyToId?: number, attachments?: FileAttachment[], clientKey?: string) => Promise<boolean>;
   editMessage: (id: number, text: string) => Promise<boolean>;
   deleteMessage: (id: number) => void;
   reactToMessage: (id: number, reaction: typeof CHAT_REACTIONS[number]) => void;
@@ -502,8 +504,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const unblockUser = (userId: number) => void mutate("block", { userId, enabled: false }, "Пользователь разблокирован");
   const reportUser = (userId: number, reason: string) => void mutate("reportUser", { userId, reason }, "Жалоба отправлена");
   const dismissAccountReports = (userId: number, reason: string) => void mutate("dismissAccountReports", { userId, reason });
-  const sendMessage: AppContextType["sendMessage"] = async (userId, text, replyId, attachments) =>
-    !!await mutate("sendMessage", { userId, text, replyId, media: attachments?.map(({ id }) => id) });
+  const addAfterword: AppContextType["addAfterword"] = async (postId, text) => !!await mutate("afterword", { postId, text });
+  const sendMessage: AppContextType["sendMessage"] = async (userId, text, replyId, attachments, clientKey) =>
+    !!await mutate("sendMessage", { userId, text, replyId, clientKey, media: attachments?.map(({ id }) => id) });
   const editMessage: AppContextType["editMessage"] = async (messageId, text) => !!await mutate("editMessage", { messageId, text });
   const deleteMessage = (messageId: number) => void mutate("deleteMessage", { messageId });
   const reactToMessage: AppContextType["reactToMessage"] = (messageId, reaction) => void mutate("reaction", { messageId, reaction });
@@ -549,7 +552,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     notifications, unreadCount, toasts,
     authStatus, savedAccounts, signOut, acceptAccount, enteringAfterAuth, finishAccountTransition, toggleTheme, updateUser,
     addPost, editPost, deletePost, rejectPostDeletion, toggleLike, reveal, toggleRepost, toggleBookmark, toggleFollow,
-    blockUser, unblockUser, reportUser, dismissAccountReports, sendMessage, editMessage, deleteMessage, reactToMessage, readConversation,
+    blockUser, unblockUser, reportUser, dismissAccountReports, addAfterword, sendMessage, editMessage, deleteMessage, reactToMessage, readConversation,
     toggleWatch, toggleTag, updateProfileDetails, addComment, deleteComment, reportPost, reportComment, dismissReports, dismissCommentReports,
     markNotificationsRead, pushToast, resetData,
   };

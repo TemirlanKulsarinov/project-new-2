@@ -126,6 +126,12 @@ async function postAction(client: PoolClient, actor: SocialActor, body: Input) {
       if (body.enabled === true) await client.query("INSERT INTO public.hidden_feed_posts VALUES ($1,$2) ON CONFLICT DO NOTHING",[actor.id,post.id]);
       else await client.query("DELETE FROM public.hidden_feed_posts WHERE account_id=$1 AND post_id=$2",[actor.id,post.id]);
       return {};
+    case "afterword": {
+      required(owned && post.revealed_at && post.reveal_mode !== "public", "Послесловие доступно автору после раскрытия.", 403);
+      const result = await client.query("UPDATE public.posts SET afterword=$1 WHERE id=$2 AND afterword IS NULL", [clean(body.text,600),post.id]);
+      required(result.rowCount,"Послесловие уже опубликовано.",409);
+      return {};
+    }
     case "editPost":
       required(owned && age < POST_EDIT_WINDOW_MS, "Срок редактирования истёк.", 403);
       await client.query("UPDATE public.posts SET title=$1,body=$2 WHERE id=$3", [clean(body.title, 80), clean(body.text, 600), post.id]);
@@ -268,6 +274,15 @@ async function chatAction(client: PoolClient, actor: SocialActor, body: Input) {
     }
     await lockConversation(client,actor.id,peer);
     required(!await blockBetween(client,actor.id,peer), "Переписка заблокирована.",403);
+    const key = body.clientKey;
+    if (key !== undefined) {
+      required(typeof key === "string" && uuid.test(key));
+      const { rows: [existing] } = await client.query("SELECT id,recipient_id FROM public.messages WHERE sender_id=$1 AND client_key=$2", [actor.id,key]);
+      if (existing) {
+        required(existing.recipient_id === peer,"Ключ отправки уже использован.",409);
+        return { id: existing.id };
+      }
+    }
     const ids = await attachmentIds(client,body.media,actor,false);
     const text = clean(body.text,1000,true);
     required(text || ids.length, "Напишите сообщение или добавьте файл.");
@@ -279,10 +294,12 @@ async function chatAction(client: PoolClient, actor: SocialActor, body: Input) {
       required(rowCount,"Сообщение для ответа недоступно.",404);
     }
     const {rows:[{id}]} = await client.query<{id:number}>(`
-      INSERT INTO public.messages (sender_id,recipient_id,text,reply_id) VALUES ($1,$2,$3,$4) RETURNING id
-    `,[actor.id,peer,text,parent]);
+      INSERT INTO public.messages (sender_id,recipient_id,text,reply_id,client_key) VALUES ($1,$2,$3,$4,$5) RETURNING id
+    `,[actor.id,peer,text,parent,key ?? null]);
     if (ids.length) await client.query("UPDATE public.social_media SET message_id=$1 WHERE id=ANY($2::uuid[])", [id,ids]);
-    await client.query("INSERT INTO public.notifications (account_id,kind,from_account_id) VALUES ($1,'message',$2)",[peer,actor.id]);
+    await client.query(`INSERT INTO public.notifications (account_id,kind,from_account_id)
+      SELECT $1,'message',$2 WHERE NOT EXISTS(SELECT 1 FROM public.chat_notification_rules WHERE account_id=$1
+        AND scope='peer' AND target_id=$2 AND (until_at IS NULL OR until_at>now()))`,[peer,actor.id]);
     return {id};
   }
   const id = integer(body.messageId);
@@ -319,7 +336,7 @@ async function chatAction(client: PoolClient, actor: SocialActor, body: Input) {
 export function socialAction(actor: SocialActor, body: Input) {
   return transaction(async (client) => {
     await client.query("SELECT pg_advisory_xact_lock($1::bigint)",[actor.id]);
-    const posting = ["createPost","editPost","addComment"].includes(String(body.action))
+    const posting = ["createPost","editPost","addComment","afterword"].includes(String(body.action))
       || body.action === "markPost" && body.kind === "repost" && body.enabled === true;
     const messaging = ["sendMessage","editMessage","reaction"].includes(String(body.action));
     const restriction = await activeRestriction(client, actor.id, ["ban", ...(posting ? ["posts"] : messaging ? ["messages"] : [])]);
@@ -361,7 +378,7 @@ export function socialAction(actor: SocialActor, body: Input) {
         else await client.query("DELETE FROM public.deprioritized_tags WHERE account_id=$1 AND tag=$2",[actor.id,tag]);
         return {};
       }
-      case "hidePost": case "votePoll": case "createPost": case "editPost": case "deletePost": case "rejectPostDeletion": case "dismissReports":
+      case "afterword": case "hidePost": case "votePoll": case "createPost": case "editPost": case "deletePost": case "rejectPostDeletion": case "dismissReports":
       case "markPost": case "reportPost": case "reportComment": case "addComment": case "deleteComment": case "dismissCommentReports":
         return postAction(client,actor,body);
       case "sendMessage": case "readConversation": case "deleteMessage": case "editMessage": case "reaction":

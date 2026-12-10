@@ -9,7 +9,7 @@ import PostSkeleton from "@/components/PostSkeleton";
 import { cardClass } from "@/lib/ui";
 
 
-type Tab = "all" | "following" | "anon" | "revealed" | "recent";
+type Tab = "all" | "following" | "anon" | "revealed" | "recent" | "near";
 type FeedPeriod = TrendPeriod | "all";
 type Sort = "trending" | "new" | "popular" | "discussed";
 
@@ -18,6 +18,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "following", label: "Подписки" },
   { id: "anon", label: "Анонимные" },
   { id: "revealed", label: "Раскрытые" },
+  { id: "near", label: "На пороге раскрытия" },
   { id: "recent", label: "Недавно раскрылись" },
 ];
 const SORTS: Sort[] = ["trending", "new", "popular", "discussed"];
@@ -79,6 +80,12 @@ export default function ExplorePage() {
     (post) => !hiddenPosts.includes(post.id) && !blockedUserIds.includes(post.userId) && !blockedByUserIds.includes(post.userId)
   ), [posts, hiddenPosts, blockedUserIds, blockedByUserIds]);
   const visiblePosts = useMemo(() => {
+    if (tab === "near") {
+      const remaining = (post: (typeof availablePosts)[number]) => post.revealLikes - post.likes;
+      const candidates = period !== "all" && now ? postsInPeriod(availablePosts, period, now) : availablePosts;
+      return candidates.filter(post => post.isAnonymous && post.revealMode === "likes" && remaining(post) >= 1 && remaining(post) <= 3)
+        .sort((a,b) => remaining(a) - remaining(b) || b.createdAt - a.createdAt);
+    }
     if (tab === "recent") {
       const today = now ?? new Date();
       const start = period === "today"
@@ -168,13 +175,13 @@ export default function ExplorePage() {
                 {TABS.map(({ id, label }) => (
                   <button type="button" key={id} aria-pressed={tab === id} aria-label={label}
                     onClick={() => { setTab(id); if (id === "recent") setPeriod("week"); setLimit(PAGE_SIZE); }} className="glass-nav-link">
-                    {id === "recent" ? "Недавние" : label}
+                    {id === "recent" ? "Недавние" : id === "near" ? "На пороге" : label}
                   </button>
                 ))}
               </div>
             </div>
             <div className="feed-sort-options">
-              {tab !== "recent" && <label>
+              {tab !== "recent" && tab !== "near" && <label>
                 Сортировка
                 <select
                   value={sort}
@@ -240,7 +247,7 @@ export default function ExplorePage() {
         {ready && visiblePosts.length === 0 && (
           <div className="text-center py-16 px-5">
             <p className="text-gray-500 dark:text-neutral-500 mb-4">
-              {tab === "recent" ? "За этот период авторы ещё не раскрывались." : tab === "following" && period === "all"
+              {tab === "near" ? "Пока нет постов, которым осталось до трёх лайков." : tab === "recent" ? "За этот период авторы ещё не раскрывались." : tab === "following" && period === "all"
                 ? followingIds.length === 0
                   ? "Вы пока ни на кого не подписаны. Найдите интересных авторов и настройте свою ленту."
                   : "У авторов, на которых вы подписаны, пока нет раскрытых постов."

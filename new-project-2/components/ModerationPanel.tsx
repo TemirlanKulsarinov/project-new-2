@@ -37,6 +37,8 @@ export default function ModerationPanel() {
   const { ready, posts, users, accountReports, moderationLog, reportSnapshots, currentUser, isModerator, deletePost, rejectPostDeletion, deleteComment, dismissReports, dismissCommentReports, dismissAccountReports } =
     useContext(AppContext);
 
+  const [reasonFilter,setReasonFilter] = useState("");
+  const [queueOrder,setQueueOrder] = useState<"priority"|"oldest">("priority");
   if (!ready) {
     return <div className={`${cardClass} p-10 text-center text-gray-500 dark:text-neutral-500`}>Загрузка…</div>;
   }
@@ -54,23 +56,30 @@ export default function ModerationPanel() {
   }
 
   const deletionRequests = posts.filter((post) => post.deletionRequested);
-  const reportedPosts = posts.filter((p) => p.reports.length > 0).sort((a, b) => b.reports.length - a.reports.length);
-  const reportedComments = posts
-    .flatMap((p) => p.comments.filter((c) => c.reports.length > 0).map((c) => ({ post: p, comment: c })))
-    .sort((a, b) => b.comment.reports.length - a.comment.reports.length);
-  const reportedAccounts = [...new Set(accountReports.map((report) => report.targetUserId))]
-    .map((userId) => ({
-      userId,
-      reports: accountReports.filter((report) => report.targetUserId === userId),
-    }))
-    .sort((a, b) => b.reports.length - a.reports.length);
+  const pendingPosts = posts.filter(post => post.reports.length > 0);
+  const pendingComments = posts.flatMap(post => post.comments.filter(comment => comment.reports.length > 0).map(comment => ({post,comment})));
+  const pendingAccounts = [...new Set(accountReports.map(report => report.targetUserId))]
+    .map(userId => ({userId,reports:accountReports.filter(report => report.targetUserId === userId)}));
+  const reasons = [...new Set([
+    ...pendingPosts.flatMap(post => post.reports),
+    ...pendingComments.flatMap(({comment}) => comment.reports),
+    ...accountReports,
+  ].map(report => report.reason))].sort((a,b) => a.localeCompare(b,"ru"));
+  type QueueReport = {reason:string;createdAt:number};
+  const waitingSince = (reports: QueueReport[]) => Math.min(...reports.map(report => report.createdAt));
+  const include = (reports: QueueReport[]) => !reasonFilter || reports.some(report => report.reason === reasonFilter);
+  const sort = (a: QueueReport[],b: QueueReport[]) =>
+    (queueOrder === "priority" ? b.length-a.length : 0) || waitingSince(a)-waitingSince(b);
+  const reportedPosts = pendingPosts.filter(post => include(post.reports)).sort((a,b) => sort(a.reports,b.reports));
+  const reportedComments = pendingComments.filter(({comment}) => include(comment.reports)).sort((a,b) => sort(a.comment.reports,b.comment.reports));
+  const reportedAccounts = pendingAccounts.filter(item => include(item.reports)).sort((a,b) => sort(a.reports,b.reports));
   const anonymous = posts.filter((p) => p.isAnonymous);
 
   const stats = [
     { label: "Всего постов", value: posts.length },
     { label: "Скрытых авторов", value: anonymous.length },
-    { label: "Жалоб на посты", value: reportedPosts.length },
-    { label: "Жалоб на комментарии", value: reportedComments.length },
+    { label: "Жалоб на посты", value: pendingPosts.length },
+    { label: "Жалоб на комментарии", value: pendingComments.length },
     { label: "Жалоб на профили", value: accountReports.length },
   ];
 
@@ -87,6 +96,19 @@ export default function ModerationPanel() {
         <p className="text-sm text-gray-500 dark:text-neutral-400 mb-4">
           Здесь видны жалобы пользователей и настоящие авторы анонимных постов. Эти данные недоступны остальным.
         </p>
+        <div className="mb-4 flex flex-wrap gap-3 text-sm">
+          <label className="grid gap-1">Причина жалобы
+            <select value={reasonFilter} onChange={event => setReasonFilter(event.target.value)} className="max-w-full rounded-lg border px-2 py-1 dark:bg-neutral-900">
+              <option value="">Все причины</option>
+              {reasons.map(reason => <option key={reason} value={reason}>{reason}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1">Порядок очереди
+            <select value={queueOrder} onChange={event => setQueueOrder(event.target.value as typeof queueOrder)} className="rounded-lg border px-2 py-1 dark:bg-neutral-900">
+              <option value="priority">Больше жалоб</option><option value="oldest">Дольше ждут</option>
+            </select>
+          </label>
+        </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           {stats.map((s) => (
             <div key={s.label} className="bg-gray-50 dark:bg-neutral-900 border border-gray-200 dark:border-neutral-800 rounded-2xl p-4 text-center">
@@ -152,7 +174,7 @@ export default function ModerationPanel() {
               <p className="text-sm text-gray-600 dark:text-neutral-400">
                 {post.reports.length} {plural(post.reports.length, ["жалоба", "жалобы", "жалоб"])}: {reasonsSummary(post.reports)}
               </p>
-              <p className="text-xs text-gray-400 dark:text-neutral-500 mt-0.5">От {names(post.reports)}</p>
+              <p className="text-xs text-gray-400 dark:text-neutral-500 mt-0.5">От {names(post.reports)} · Первая жалоба <TimeAgo ts={waitingSince(post.reports)} /></p>
               <div className="flex gap-2 mt-3 justify-end">
                 <button
                   onClick={() => withReason("Почему оставляете пост?", (reason) => dismissReports(post.id,reason))}
@@ -195,7 +217,7 @@ export default function ModerationPanel() {
               <p className="mt-2 text-sm text-gray-600 dark:text-neutral-400">
                 {comment.reports.length} {plural(comment.reports.length, ["жалоба", "жалобы", "жалоб"])}: {reasonsSummary(comment.reports)}
               </p>
-              <p className="text-xs text-gray-400 dark:text-neutral-500 mt-0.5">От {names(comment.reports)}</p>
+              <p className="text-xs text-gray-400 dark:text-neutral-500 mt-0.5">От {names(comment.reports)} · Первая жалоба <TimeAgo ts={waitingSince(comment.reports)} /></p>
               <div className="flex gap-2 mt-3 justify-end">
                 <button
                   onClick={() => withReason("Почему оставляете комментарий?", (reason) => dismissCommentReports(post.id,comment.id,reason))}
@@ -233,7 +255,7 @@ export default function ModerationPanel() {
               <p className="mt-2 text-sm text-gray-600 dark:text-neutral-400">
                 {reports.length} {plural(reports.length, ["жалоба", "жалобы", "жалоб"])}: {accountReasonsSummary(reports)}
               </p>
-              <p className="text-xs text-gray-400 dark:text-neutral-500 mt-0.5">От {accountReportNames(reports)}</p>
+              <p className="text-xs text-gray-400 dark:text-neutral-500 mt-0.5">От {accountReportNames(reports)} · Первая жалоба <TimeAgo ts={waitingSince(reports)} /></p>
               <div className="mt-3 flex justify-end">
                 <button
                   onClick={() => withReason("Причина закрытия жалоб", (reason) => dismissAccountReports(userId,reason))}

@@ -4,6 +4,7 @@ import { useContext, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { AppContext } from "@/context/AppContext";
+import ChatNotificationSettings from "@/components/ChatNotificationSettings";
 import BackBar from "@/components/BackBar";
 import TimeAgo from "@/components/TimeAgo";
 import { messenger } from "@/lib/messenger";
@@ -12,7 +13,7 @@ import { cardClass, inputClass, primaryBtn } from "@/lib/ui";
 type Group = {
   title: string; role: string;
   members: { id: number; username: string; role: string }[];
-  messages: { id: number; senderId: number; text: string; createdAt: string }[];
+  messages: { id: number; senderId: number; text: string; replyId: number | null; createdAt: string }[];
 };
 const roles: Record<string, string> = { owner: "Владелец", admin: "Администратор", member: "Участник" };
 
@@ -20,11 +21,28 @@ export default function GroupPage() {
   const group = Number(useParams<{id:string}>().id);
   const { currentUser, users, ready } = useContext(AppContext);
   const [data, setData] = useState<Group>();
+  const [replyTo,setReplyTo] = useState<Group["messages"][number]>();
   const [text, setText] = useState("");
   const [peer, setPeer] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const query = `?group=${group}`;
+  const draftKey = `secretspace-group-draft:${currentUser.id}:${group}`;
+  const changeText = (value: string) => {
+    setText(value);
+    try {
+      if (value) localStorage.setItem(draftKey,value);
+      else localStorage.removeItem(draftKey);
+    } catch { setError("Не удалось сохранить черновик."); }
+  };
+  useEffect(() => {
+    if (!ready) return;
+    const timer = window.setTimeout(() => {
+      try { setText(localStorage.getItem(draftKey) ?? ""); }
+      catch { setError("Не удалось открыть черновик."); }
+    },0);
+    return () => window.clearTimeout(timer);
+  },[draftKey,ready]);
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
@@ -59,6 +77,7 @@ export default function GroupPage() {
     {data && <>
       <header className="border-b border-gray-200 p-4 dark:border-neutral-800">
         <h1 className="text-xl font-bold">{data.title}</h1>
+        <ChatNotificationSettings scope="group" target={group} />
         <details className="mt-2 text-sm">
           <summary className="cursor-pointer">Участники · {data.members.length}</summary>
           <ul className="mt-2 space-y-2">{data.members.map(member => <li key={member.id} className="flex flex-wrap gap-2">
@@ -88,21 +107,24 @@ export default function GroupPage() {
           const own = message.senderId === currentUser.id;
           return <article key={message.id} className={`w-fit max-w-[90%] rounded-2xl p-3 text-sm ${own ? "ml-auto bg-purple-700 text-white" : "bg-gray-100 dark:bg-neutral-800"}`}>
             <p className="mb-1 text-xs font-semibold">@{member?.username ?? users[message.senderId]?.username ?? "участник"}</p>
+            {message.replyId !== null && <blockquote className="mb-1 border-l-2 border-current pl-2 text-xs">{data.messages.find(item => item.id === message.replyId)?.text ?? "Ответ на сообщение"}</blockquote>}
             <p className="whitespace-pre-wrap break-words">{message.text.split(/(@[a-z0-9_]+)/gi).map((part,index) =>
               part.startsWith("@") && data.members.some(item => item.username === part.slice(1).toLowerCase())
                 ? <Link key={index} className="font-semibold underline" href={`/u/${part.slice(1).toLowerCase()}`}>{part}</Link> : part)}</p>
+            <button type="button" className="mr-2 text-xs underline" onClick={() => setReplyTo(message)}>Ответить</button>
             <TimeAgo ts={Date.parse(message.createdAt)} className="mt-1 text-xs opacity-80" />
           </article>;
         })}
       </div>
       <form className="space-y-2 border-t border-gray-200 p-4 dark:border-neutral-800" onSubmit={async event => {
         event.preventDefault();
-        if (text.trim() && await update({ action: "groupMessage", text })) setText("");
+        if (text.trim() && await update({ action: "groupMessage", text, replyTo: replyTo?.id })) { changeText(""); setReplyTo(undefined); }
       }}>
+        {replyTo && <p className="truncate text-sm">Ответ: {replyTo.text} <button type="button" className="underline" onClick={() => setReplyTo(undefined)}>Отмена</button></p>}
         {mentions !== undefined && <div className="flex flex-wrap gap-2">{data.members.filter(member => member.username.startsWith(mentions.toLowerCase())).slice(0,5).map(member =>
-          <button type="button" key={member.id} className="rounded-full border px-2 py-1 text-sm" onClick={() => setText(text.replace(/@[a-z0-9_]*$/i, `@${member.username} `))}>@{member.username}</button>
+          <button type="button" key={member.id} className="rounded-full border px-2 py-1 text-sm" onClick={() => changeText(text.replace(/@[a-z0-9_]*$/i, `@${member.username} `))}>@{member.username}</button>
         )}</div>}
-        <textarea className={inputClass} aria-label="Сообщение группе" placeholder="Напишите сообщение…" value={text} maxLength={1000} onChange={event => setText(event.target.value)} />
+        <textarea className={inputClass} aria-label="Сообщение группе" placeholder="Напишите сообщение…" value={text} maxLength={1000} onChange={event => changeText(event.target.value)} />
         <button className={primaryBtn} disabled={busy || !text.trim()}>Отправить</button>
       </form>
     </>}

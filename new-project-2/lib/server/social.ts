@@ -75,7 +75,7 @@ export async function socialSnapshot(actor: SocialActor): Promise<SocialSnapshot
       ), post_rows AS (
         SELECT p.id, CASE WHEN p.revealed_at IS NOT NULL OR p.author_id = $1 OR $2
           THEN p.author_id + ${offset} ELSE 0 END AS "userId",
-          p.title, p.body, p.tags,
+          p.title, p.body, p.tags, p.afterword,
           CASE WHEN p.poll_options IS NOT NULL THEN jsonb_build_object(
             'question', p.poll_question, 'options', p.poll_options,
             'choice', (SELECT choice FROM public.poll_votes WHERE post_id=p.id AND account_id=$1),

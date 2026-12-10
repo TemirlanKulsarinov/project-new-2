@@ -484,6 +484,16 @@ body {
   padding-inline: clamp(.15rem, 1vw, .65rem);
 }
 
+@media (max-width: 480px) {
+  .feed-filter-panel .glass-nav-link {
+    padding-inline: .2rem;
+    white-space: normal;
+    line-height: 1.15;
+    font-size: .6875rem;
+    overflow-wrap: anywhere;
+  }
+}
+
 .feed-filter-panel [aria-pressed="true"] { color: #5726a4; }
 .dark .feed-filter-panel [aria-pressed="true"] { color: #f2dfff; }
 

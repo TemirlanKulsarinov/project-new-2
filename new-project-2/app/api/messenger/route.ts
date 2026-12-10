@@ -51,6 +51,14 @@ export async function GET(request: NextRequest) {
         ...(urls && username && credential ? [{ urls, username, credential }] : []),
       ]);
     }
+    const scope = params.get("notification");
+    if (scope !== null) {
+      check(scope === "group" || scope === "peer");
+      const target = id(Number(params.get("target")), scope === "peer" ? offset : 0);
+      const { rows:[rule] } = await db.query(`SELECT mode,until_at AS "untilAt" FROM public.chat_notification_rules
+        WHERE account_id=$1 AND scope=$2 AND target_id=$3 AND (until_at IS NULL OR until_at>now())`,[actor,scope,target]);
+      return reply(rule ?? null);
+    }
     const group = params.get("group");
     if (group) {
       const groupId = id(Number(group));
@@ -60,7 +68,7 @@ export async function GET(request: NextRequest) {
         const { rows: members } = await client.query(`SELECT a.id + ${offset} AS id,a.username,m.role
           FROM public.chat_group_members m JOIN public.accounts a ON a.id=m.account_id WHERE m.group_id=$1 ORDER BY a.username`, [groupId]);
         const { rows: messages } = await client.query(`SELECT * FROM (
-          SELECT id,sender_id + ${offset} AS "senderId",text,created_at AS "createdAt"
+          SELECT id,sender_id + ${offset} AS "senderId",text,reply_id AS "replyId",created_at AS "createdAt"
           FROM public.chat_group_messages WHERE group_id=$1 ORDER BY id DESC LIMIT 150
         ) recent ORDER BY id`, [groupId]);
         return { title: details.title, role, members, messages };
@@ -106,7 +114,25 @@ export async function POST(request: NextRequest) {
     const result = await transaction(async (client) => {
       await client.query("SELECT pg_advisory_xact_lock($1::bigint)", [actor]);
       const restriction = await activeRestriction(client, actor, ["ban", "messages"]);
-      check(!restriction || body.action === "endCall", "Общение ограничено модерацией.", 403);
+      check(!restriction || body.action === "endCall" || body.action === "notification", "Общение ограничено модерацией.", 403);
+      if (body.action === "notification") {
+        const scope = body.scope;
+        check(scope === "group" || scope === "peer");
+        const target = id(body.target, scope === "peer" ? offset : 0);
+        if (scope === "group") await groupRole(client,actor,target);
+        else await peerAllowed(client,actor,target);
+        if (body.mode === "all") {
+          await client.query("DELETE FROM public.chat_notification_rules WHERE account_id=$1 AND scope=$2 AND target_id=$3", [actor,scope,target]);
+          return {};
+        }
+        check(body.mode === "mute" || body.mode === "mentions" && scope === "group");
+        const until = body.until === null ? null : Number(body.until);
+        check(until === null || body.mode === "mute" && Number.isFinite(until) && until > Date.now() && until <= Date.now() + 26 * 3600_000);
+        await client.query(`INSERT INTO public.chat_notification_rules(account_id,scope,target_id,mode,until_at) VALUES ($1,$2,$3,$4,$5)
+          ON CONFLICT(account_id,scope,target_id) DO UPDATE SET mode=EXCLUDED.mode,until_at=EXCLUDED.until_at`,
+          [actor,scope,target,body.mode,until === null ? null : new Date(until)]);
+        return {};
+      }
       if (body.action === "createGroup") {
         const title = text(body.title,60);
         check(Array.isArray(body.members) && body.members.length >= 1 && body.members.length <= 20);
@@ -123,11 +149,22 @@ export async function POST(request: NextRequest) {
         const role = await groupRole(client,actor,group);
         if (body.action === "groupMessage") {
           const content = text(body.text,1000);
-          await client.query("INSERT INTO public.chat_group_messages(group_id,sender_id,text) VALUES ($1,$2,$3)", [group,actor,content]);
+          const parent = body.replyTo == null ? null : id(body.replyTo);
+          let repliedTo: number | null = null;
+          if (parent !== null) {
+            const {rows:[original]} = await client.query("SELECT sender_id FROM public.chat_group_messages WHERE group_id=$1 AND id=$2",[group,parent]);
+            check(original,"Сообщение для ответа недоступно.",404);
+            repliedTo = original.sender_id;
+          }
+          await client.query("INSERT INTO public.chat_group_messages(group_id,sender_id,text,reply_id) VALUES ($1,$2,$3,$4)", [group,actor,content,parent]);
           const mentions = [...new Set(Array.from(content.matchAll(/(?:^|[^\w@])@([a-z0-9_]+)/gi), match => match[1].toLowerCase()))];
-          if (mentions.length) await client.query(`INSERT INTO public.notifications(account_id,from_account_id,kind,detail)
-            SELECT a.id,$2,'mention',$4 FROM public.chat_group_members m JOIN public.accounts a ON a.id=m.account_id
-            WHERE m.group_id=$1 AND a.id<>$2 AND a.username=ANY($3::text[])`, [group,actor,mentions,`group:${group}`]);
+          await client.query(`INSERT INTO public.notifications(account_id,from_account_id,kind,detail)
+            SELECT a.id,$2,CASE WHEN a.username=ANY($3::text[]) OR a.id=$5 THEN 'mention' ELSE 'message' END,$4
+            FROM public.chat_group_members m JOIN public.accounts a ON a.id=m.account_id
+            LEFT JOIN public.chat_notification_rules rule ON rule.account_id=a.id AND rule.scope='group'
+              AND rule.target_id=$1 AND (rule.until_at IS NULL OR rule.until_at>now())
+            WHERE m.group_id=$1 AND a.id<>$2 AND (rule.mode IS NULL OR rule.mode='mentions' AND (a.username=ANY($3::text[]) OR a.id=$5))`,
+            [group,actor,mentions,`group:${group}`,repliedTo]);
         } else {
           const peer = id(body.peer,offset);
           check(peer !== actor && role !== "member", "Недостаточно прав.", 403);
@@ -184,7 +221,9 @@ export async function POST(request: NextRequest) {
           check(copy, "Сообщение недоступно.",404);
           await client.query(`INSERT INTO public.forwarded_media(message_id,media_id) SELECT $1::int,id FROM public.social_media WHERE message_id=$2 AND ready
             UNION SELECT $1::int,media_id FROM public.forwarded_media WHERE message_id=$2`, [copy.id,source]);
-          await client.query("INSERT INTO public.notifications(account_id,kind,from_account_id) VALUES ($1,'message',$2)", [peer,actor]);
+          await client.query(`INSERT INTO public.notifications(account_id,kind,from_account_id)
+            SELECT $1,'message',$2 WHERE NOT EXISTS(SELECT 1 FROM public.chat_notification_rules WHERE account_id=$1
+              AND scope='peer' AND target_id=$2 AND (until_at IS NULL OR until_at>now()))`, [peer,actor]);
           return { id: copy.id };
         }
         case "startCall": {

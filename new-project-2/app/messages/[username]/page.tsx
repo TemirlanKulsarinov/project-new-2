@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AppContext, CHAT_REACTIONS, MESSAGE_EDIT_WINDOW_MS, isInConversation, messagePreview, type ChatMessage } from "@/context/AppContext";
 import ChatAttachment from "@/components/ChatAttachment";
-import { uploadSocialFiles } from "@/lib/socialMedia";
+import { uploadSocialFile } from "@/lib/socialMedia";
+import { loadDraftMedia, saveDraftMedia, type FileAttachment } from "@/lib/mediaStore";
+import ChatNotificationSettings from "@/components/ChatNotificationSettings";
 import Avatar from "@/components/Avatar";
 import BackBar from "@/components/BackBar";
 import TimeAgo from "@/components/TimeAgo";
@@ -16,7 +18,8 @@ import { cardClass, inputClass } from "@/lib/ui";
 export default function ConversationPage() {
   const { username: routeUsername } = useParams<{ username: string }>();
   const username = routeUsername?.toLowerCase() ?? "";
-  return <Conversation key={username} username={username} />;
+  const {currentUser} = useContext(AppContext);
+  return <Conversation key={`${currentUser.id}:${username}`} username={username} />;
 }
 
 function Conversation({ username }: { username: string }) {
@@ -33,6 +36,55 @@ function Conversation({ username }: { username: string }) {
   const gesture = useRef<{ x: number; y: number; timer: number }>(null);
   const startCall = useChatCall();
   const [files, setFiles] = useState<File[]>([]);
+  const [draftLoaded,setDraftLoaded] = useState(false);
+  const [draftError,setDraftError] = useState("");
+  const [failed,setFailed] = useState(false);
+  const [progress,setProgress] = useState<number[]>([]);
+  const uploadRun = useRef<AbortController>(null);
+  const uploaded = useRef(new WeakMap<File,FileAttachment>());
+  const sendKey = useRef<string>(undefined);
+  const draftKey = `chat:${currentUser.id}:${username}`;
+  useEffect(() => {
+    if (!ready || !currentUser.id) return;
+    let active = true;
+    async function restore() {
+      try {
+        const existing = JSON.parse(localStorage.getItem(draftKey) ?? "{}");
+        if (active && typeof existing.text === "string") setText(existing.text);
+        if (active && typeof existing.key === "string") {
+          sendKey.current = existing.key;
+          setFailed(true);
+        }
+        const media = await loadDraftMedia(draftKey);
+        if (active) setFiles(media);
+      } catch {
+        if (active) setDraftError("Не удалось открыть черновик.");
+      } finally { if (active) setDraftLoaded(true); }
+    }
+    void restore();
+    return () => { active = false; uploadRun.current?.abort(); };
+  },[ready,currentUser.id,draftKey]);
+  useEffect(() => {
+    if (!draftLoaded) return;
+    let active = true;
+    void saveDraftMedia(draftKey,files).catch(() => { if (active) setDraftError("Не удалось сохранить вложения черновика."); });
+    return () => { active = false; };
+  },[draftKey,draftLoaded,files]);
+  const remember = (value: string) => {
+    try {
+      if (!value && !sendKey.current) localStorage.removeItem(draftKey);
+      else localStorage.setItem(draftKey,JSON.stringify({text:value,key:sendKey.current}));
+    } catch {
+      setDraftError("Не удалось сохранить текст черновика.");
+    }
+  };
+  const changeFiles = (changes: (previous: File[]) => File[]) => {
+    sendKey.current = undefined;
+    remember(text);
+    setFailed(false);
+    setProgress([]);
+    setFiles(changes);
+  };
   const [fileError, setFileError] = useState("");
   const sending = useRef(false);
   const [pending, setPending] = useState(false);
@@ -165,6 +217,8 @@ function Conversation({ username }: { username: string }) {
   };
   const replyToMessage = (message: ChatMessage) => {
     setEditing(undefined);
+    sendKey.current = undefined;
+    remember(text);
     setReplyTo(message);
     closeActions();
     composerRef.current?.focus();
@@ -202,26 +256,48 @@ function Conversation({ username }: { username: string }) {
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (sending.current) return;
+    if (sending.current || !draftLoaded) return;
     sending.current = true;
     setPending(true);
     setFileError("");
     try {
       if (editing) {
-        setNow(Date.now());
         if (await editMessage(editing.id, editedText)) setEditing(undefined);
         return;
       }
-      const attachments = await uploadSocialFiles(files);
-      if (await sendMessage(recipient.id, text, replyTo?.id, attachments)) {
-        setText("");
-        void messenger("", { action: "typing", peer: recipient.id, active: false }).catch(() => {});
-        setReplyTo(undefined);
-        setFiles([]);
+      const controller = new AbortController();
+      uploadRun.current = controller;
+      sendKey.current ??= crypto.randomUUID();
+      remember(text);
+      const attachments: FileAttachment[] = [];
+      setProgress(files.map(file => uploaded.current.has(file) ? 100 : 0));
+      for (const [index,file] of files.entries()) {
+        let attachment = uploaded.current.get(file);
+        if (!attachment) {
+          attachment = await uploadSocialFile(file,controller.signal,percent =>
+            setProgress(previous => previous.map((value,i) => i === index ? percent : value)));
+          uploaded.current.set(file,attachment);
+          setProgress(previous => previous.map((value,i) => i === index ? 100 : value));
+        }
+        attachments.push(attachment);
       }
+      if (!await sendMessage(recipient.id, text, replyTo?.id, attachments, sendKey.current)) {
+        setFailed(true);
+        return;
+      }
+      sendKey.current = undefined;
+      remember("");
+      setText("");
+      setReplyTo(undefined);
+      setFiles([]);
+      setFailed(false);
+      setProgress([]);
+      void messenger("", { action: "typing", peer: recipient.id, active: false }).catch(() => {});
     } catch (error) {
+      setFailed(true);
       setFileError(error instanceof Error ? error.message : "Не удалось сохранить вложения.");
     } finally {
+      uploadRun.current = null;
       sending.current = false;
       setPending(false);
     }
@@ -306,6 +382,7 @@ function Conversation({ username }: { username: string }) {
           </div>
         </div>
       </div>
+      {!blocked && <div className="px-4 pt-2"><ChatNotificationSettings scope="peer" target={recipient.id} /></div>}
       <div className="flex flex-wrap gap-3 px-4 text-xs font-semibold">
         {pinned && <button type="button" className="max-w-full truncate py-2 text-purple-700 dark:text-purple-300"
           onClick={() => jumpTo(pinned.id)}>Закреплено · {messagePreview(pinned)}</button>}
@@ -485,14 +562,17 @@ function Conversation({ username }: { username: string }) {
             </div>
           )}
           {editExpired && <p role="status" className="w-full text-sm text-red-600 dark:text-red-400">10 минут с отправки истекли.</p>}
+          {draftError && <p role="alert" className="w-full text-xs text-red-600">{draftError}</p>}
+          {failed && <p role="status" className="w-full text-sm text-red-600">Не отправлено</p>}
           {fileError && <p role="alert" className="w-full text-sm text-red-600 dark:text-red-400">{fileError}</p>}
           {!editing && files.length > 0 && (
             <ul className="flex w-full flex-wrap gap-2 text-xs">
               {files.map((file, index) => (
                 <li key={index} className="flex min-w-0 items-center gap-2 rounded-full border px-3 py-1">
                   {file.name.startsWith("Голосовое сообщение.") ? <VoicePreview file={file} /> : <span className="truncate">{file.name}</span>}
+                  {progress[index] !== undefined && <progress aria-label={`Загрузка ${file.name}`} className="w-20 accent-purple-600" value={progress[index]} max={100} />}
                   <button type="button" disabled={pending} aria-label={`Убрать ${file.name}`}
-                    onClick={() => setFiles((previous) => previous.filter((_, at) => at !== index))}>×</button>
+                    onClick={() => changeFiles((previous) => previous.filter((_, at) => at !== index))}>×</button>
                 </li>
               ))}
             </ul>
@@ -500,7 +580,7 @@ function Conversation({ username }: { username: string }) {
           {!editing && (
             <label className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border text-xl focus-within:outline-2 focus-within:outline-violet-500">
               <span aria-hidden="true">＋</span>
-              <input type="file" multiple disabled={pending} aria-label="Прикрепить фото или файлы" className="sr-only"
+              <input type="file" multiple disabled={pending || !draftLoaded} aria-label="Прикрепить фото или файлы" className="sr-only"
                 onChange={(event) => {
                   const selected = Array.from(event.target.files ?? []);
                   event.target.value = "";
@@ -510,12 +590,12 @@ function Conversation({ username }: { username: string }) {
                     return;
                   }
                   setFileError("");
-                  setFiles((previous) => [...previous, ...selected]);
+                  changeFiles((previous) => [...previous, ...selected]);
                 }} />
             </label>
           )}
-          {!editing && <VoiceMessage disabled={pending || files.length >= 5}
-            onFile={file => setFiles(previous => previous.length < 5 ? [...previous, file] : previous)}
+          {!editing && <VoiceMessage disabled={pending || !draftLoaded || files.length >= 5}
+            onFile={file => changeFiles(previous => previous.length < 5 ? [...previous, file] : previous)}
             onError={setFileError} />}
           <textarea
             ref={composerRef}
@@ -524,7 +604,10 @@ function Conversation({ username }: { username: string }) {
             onChange={event => {
               const value = event.target.value;
               if (editing) { setEditedText(value); return; }
+              sendKey.current = undefined;
+              setFailed(false);
               setText(value);
+              remember(value);
               const now = Date.now();
               if (!value || now-lastTyping.current > 2200) {
                 lastTyping.current = now;
@@ -538,17 +621,17 @@ function Conversation({ username }: { username: string }) {
               }
             }}
             placeholder="Напишите сообщение…"
-            disabled={pending || editExpired}
+            disabled={pending || !draftLoaded || editExpired}
             maxLength={1000}
             rows={2}
             className={`${inputClass} min-h-12 min-w-0 flex-1 resize-none text-sm`}
           />
           <button
             type="submit"
-            disabled={pending || editExpired || !(editing ? editedText.trim() || editing.attachments?.length : text.trim() || files.length)}
+            disabled={pending || !draftLoaded || editExpired || !(editing ? editedText.trim() || editing.attachments?.length : text.trim() || files.length)}
             className="shrink-0 rounded-full bg-black px-5 py-2.5 text-sm font-bold text-white transition disabled:opacity-40 dark:bg-white dark:text-black"
           >
-            {pending ? "Отправляем…" : editing ? "Сохранить" : "Отправить"}
+            {pending ? "Отправляем…" : editing ? "Сохранить" : failed ? "Повторить отправку" : "Отправить"}
           </button>
         </form>
       )}
