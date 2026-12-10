@@ -1,5 +1,5 @@
 "use client";
-import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AppContext, CHAT_REACTIONS, MESSAGE_EDIT_WINDOW_MS, isInConversation, messagePreview, type ChatMessage } from "@/context/AppContext";
@@ -33,6 +33,7 @@ function Conversation({ username }: { username: string }) {
   const [editedText, setEditedText] = useState("");
   const [actionId, setActionId] = useState<number>();
   const messageDialog = useRef<HTMLDialogElement>(null);
+  const messageAnchor = useRef<HTMLElement>(null);
   const historyRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const recipient = Object.values(users).find((user) => user.username.toLowerCase() === username);
@@ -61,11 +62,50 @@ function Conversation({ username }: { username: string }) {
   }, [recipientId, readConversation, unread]);
 
   const actionMessage = conversation.find((message) => message.id === actionId);
-  useEffect(() => {
+  const hasActionMessage = Boolean(actionMessage);
+  useLayoutEffect(() => {
     const dialog = messageDialog.current;
-    if (actionMessage && dialog && !dialog.open) dialog.showModal();
-    if (!actionMessage && dialog?.open) dialog.close();
-  }, [actionMessage]);
+    const anchor = messageAnchor.current;
+    if (!dialog) return;
+    if (!hasActionMessage || !anchor) {
+      if (dialog.open) dialog.close();
+      return;
+    }
+
+    if (!dialog.open) dialog.showModal();
+    const position = () => {
+      const margin = 12;
+      const gap = 8;
+      const bubble = anchor.getBoundingClientRect();
+      const viewportWidth = document.documentElement.clientWidth;
+      const viewportHeight = document.documentElement.clientHeight;
+      const width = dialog.offsetWidth;
+      const height = dialog.offsetHeight;
+      const outgoing = anchor.dataset.messageBubble === "outgoing";
+      const below = viewportHeight - bubble.bottom - gap - margin;
+      const above = bubble.top - gap - margin;
+      const opensAbove = below < height && above > below;
+      const left = outgoing ? bubble.right - width : bubble.left;
+      const top = opensAbove ? bubble.top - gap - height : bubble.bottom + gap;
+
+      dialog.style.left = `${Math.max(margin, Math.min(left, viewportWidth - width - margin))}px`;
+      dialog.style.top = `${Math.max(margin, Math.min(top, viewportHeight - height - margin))}px`;
+      dialog.style.transformOrigin = `${outgoing ? "right" : "left"} ${opensAbove ? "bottom" : "top"}`;
+      dialog.dataset.placement = opensAbove ? "above" : "below";
+    };
+    position();
+
+    const observer = new ResizeObserver(position);
+    observer.observe(dialog);
+    observer.observe(anchor);
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position);
+    };
+  }, [actionId, hasActionMessage]);
 
   const closeActions = () => {
     messageDialog.current?.close();
@@ -197,7 +237,7 @@ function Conversation({ username }: { username: string }) {
           const own = message.fromUserId === currentUser.id;
           return (
             <div key={message.id} className={`flex ${own ? "justify-end" : "justify-start"}`}>
-              <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 ${
+              <div data-message-bubble={own ? "outgoing" : "incoming"} className={`max-w-[85%] rounded-2xl px-4 py-2.5 ${
                 own
                   ? "rounded-br-md bg-purple-600 text-white"
                   : "rounded-bl-md bg-gray-100 text-gray-900 dark:bg-neutral-800 dark:text-gray-100"
@@ -220,7 +260,8 @@ function Conversation({ username }: { username: string }) {
                   {message.fromUserId === currentUser.id && <span>{message.readAt ? "Прочитано" : "Отправлено"}</span>}
                   {(!blocked || own) && <button type="button" className="rounded px-1 text-base leading-none"
                     aria-label="Действия с сообщением" aria-haspopup="dialog" aria-expanded={actionId === message.id} aria-controls="message-actions"
-                    onClick={() => {
+                    onClick={(event) => {
+                      messageAnchor.current = event.currentTarget.closest<HTMLElement>("[data-message-bubble]");
                       setNow(Date.now());
                       setActionId(message.id);
                     }}>⋯</button>}
@@ -234,7 +275,7 @@ function Conversation({ username }: { username: string }) {
       <dialog ref={messageDialog} id="message-actions" aria-label="Действия с выбранным сообщением"
         onCancel={(event) => { event.preventDefault(); closeActions(); }}
         onClick={(event) => { if (event.target === event.currentTarget) closeActions(); }}
-        className="message-actions-dialog fixed inset-0 m-auto max-h-[85dvh] w-[min(24rem,calc(100%-2rem))] overflow-auto rounded-2xl border border-gray-200 bg-white p-0 text-gray-900 shadow-xl dark:border-neutral-700 dark:bg-neutral-900 dark:text-gray-100">
+        className="message-actions-dialog fixed inset-auto m-0 max-h-[calc(100dvh-24px)] w-[min(24rem,calc(100%-2rem))] overflow-auto rounded-2xl border border-gray-200 bg-white p-0 text-gray-900 shadow-xl dark:border-neutral-700 dark:bg-neutral-900 dark:text-gray-100">
         {actionMessage && <div className="space-y-3 p-4">
           <div className={`rounded-2xl p-3 text-sm ${actionMessage.fromUserId === currentUser.id ? "bg-purple-600 text-white" : "bg-gray-100 dark:bg-neutral-800"}`}>
             <p className="whitespace-pre-wrap break-words">{actionMessage.text || messagePreview(actionMessage)}</p>

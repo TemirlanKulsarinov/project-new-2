@@ -639,8 +639,18 @@ body:has(.glass-header[data-feed-hidden="true"]:not(:focus-within)) .feed-toolba
   .surface-enter { animation: none; }
 }
 
+@keyframes message-actions-in {
+  from { opacity: 0; transform: translateY(var(--message-menu-offset)) scale(.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 .message-actions-dialog[open] {
-  animation: modal-in 240ms cubic-bezier(.2, .75, .25, 1) both;
+  --message-menu-offset: -10px;
+  animation: message-actions-in 260ms cubic-bezier(.2, .75, .25, 1) both;
+}
+
+.message-actions-dialog[data-placement="above"] {
+  --message-menu-offset: 10px;
 }
 
 .message-actions-dialog::backdrop {
