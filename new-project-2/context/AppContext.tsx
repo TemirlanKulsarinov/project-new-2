@@ -91,7 +91,7 @@ export interface ChatMessage {
   text: string;
   createdAt: number;
   attachments?: FileAttachment[];
-  replyToId?: number;
+  replyToId?: number | null;
   editedAt?: number;
   readAt?: number | null;
   reactions?: Record<number, string>;

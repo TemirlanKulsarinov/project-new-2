@@ -32,6 +32,7 @@ function Conversation({ username }: { username: string }) {
   const [editing, setEditing] = useState<ChatMessage>();
   const [editedText, setEditedText] = useState("");
   const [actionId, setActionId] = useState<number>();
+  const messageDialog = useRef<HTMLDialogElement>(null);
   const historyRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const recipient = Object.values(users).find((user) => user.username.toLowerCase() === username);
@@ -60,6 +61,16 @@ function Conversation({ username }: { username: string }) {
   }, [recipientId, readConversation, unread]);
 
   const actionMessage = conversation.find((message) => message.id === actionId);
+  useEffect(() => {
+    const dialog = messageDialog.current;
+    if (actionMessage && dialog && !dialog.open) dialog.showModal();
+    if (!actionMessage && dialog?.open) dialog.close();
+  }, [actionMessage]);
+
+  const closeActions = () => {
+    messageDialog.current?.close();
+    setActionId(undefined);
+  };
   const actionDeadline = actionMessage ? actionMessage.createdAt + MESSAGE_EDIT_WINDOW_MS : 0;
   const editDeadline = editing ? editing.createdAt + MESSAGE_EDIT_WINDOW_MS : 0;
   const editExpired = !!editing && now >= editDeadline;
@@ -181,7 +192,7 @@ function Conversation({ username }: { username: string }) {
           <p role="status" className="m-auto text-sm text-gray-500">Сообщения не найдены.</p>
         )}
         {visible.map((message) => {
-          const quote = message.replyToId === undefined ? undefined : messagesById.get(message.replyToId);
+          const quote = message.replyToId == null ? undefined : messagesById.get(message.replyToId);
           const reactions = Object.values(message.reactions ?? {});
           const own = message.fromUserId === currentUser.id;
           return (
@@ -191,7 +202,7 @@ function Conversation({ username }: { username: string }) {
                   ? "rounded-br-md bg-purple-600 text-white"
                   : "rounded-bl-md bg-gray-100 text-gray-900 dark:bg-neutral-800 dark:text-gray-100"
               }`}>
-                {message.replyToId !== undefined && (
+                {message.replyToId != null && (
                   <blockquote className="mb-2 truncate border-l-2 border-current pl-2 text-xs opacity-80">
                     {quote ? messagePreview(quote) : "Сообщение удалено"}
                   </blockquote>
@@ -208,48 +219,56 @@ function Conversation({ username }: { username: string }) {
                   <TimeAgo ts={message.createdAt} />
                   {message.fromUserId === currentUser.id && <span>{message.readAt ? "Прочитано" : "Отправлено"}</span>}
                   {(!blocked || own) && <button type="button" className="rounded px-1 text-base leading-none"
-                    aria-label="Действия с сообщением" aria-expanded={actionId === message.id} aria-controls={`message-actions-${message.id}`}
+                    aria-label="Действия с сообщением" aria-haspopup="dialog" aria-expanded={actionId === message.id} aria-controls="message-actions"
                     onClick={() => {
                       setNow(Date.now());
-                      setActionId(actionId === message.id ? undefined : message.id);
+                      setActionId(message.id);
                     }}>⋯</button>}
-                </div>
-                <div id={`message-actions-${message.id}`} inert={actionId !== message.id} data-open={actionId === message.id} className="chat-disclosure">
-                  <div className="chat-disclosure-inner">
-                    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-current/25 pt-2 text-xs">
-                      {!blocked && <>
-                        <button type="button" onClick={() => {
-                          setEditing(undefined); setReplyTo(message); setActionId(undefined); composerRef.current?.focus();
-                        }}>Ответить</button>
-                        {CHAT_REACTIONS.map((reaction) => (
-                          <button key={reaction} type="button" aria-label={`Реакция ${reaction}`}
-                            aria-pressed={message.reactions?.[currentUser.id] === reaction}
-                            onClick={() => reactToMessage(message.id, reaction)}>{reaction}</button>
-                        ))}
-                      </>}
-                      {own && <>
-                        {!blocked && now < actionDeadline && <button type="button" onClick={() => {
-                          const clickedAt = Date.now();
-                          setNow(clickedAt);
-                          if (clickedAt >= actionDeadline) return;
-                          setEditing(message); setEditedText(message.text); setActionId(undefined); composerRef.current?.focus();
-                        }}>Редактировать</button>}
-                        <button type="button" onClick={() => {
-                          if (!window.confirm("Удалить сообщение?")) return;
-                          deleteMessage(message.id);
-                          if (editing?.id === message.id) setEditing(undefined);
-                          if (replyTo?.id === message.id) setReplyTo(undefined);
-                          setActionId(undefined);
-                        }}>Удалить</button>
-                      </>}
-                    </div>
-                  </div>
                 </div>
               </div>
             </div>
           );
         })}
       </div>
+
+      <dialog ref={messageDialog} id="message-actions" aria-label="Действия с выбранным сообщением"
+        onCancel={(event) => { event.preventDefault(); closeActions(); }}
+        onClick={(event) => { if (event.target === event.currentTarget) closeActions(); }}
+        className="message-actions-dialog fixed inset-0 m-auto max-h-[85dvh] w-[min(24rem,calc(100%-2rem))] overflow-auto rounded-2xl border border-gray-200 bg-white p-0 text-gray-900 shadow-xl dark:border-neutral-700 dark:bg-neutral-900 dark:text-gray-100">
+        {actionMessage && <div className="space-y-3 p-4">
+          <div className={`rounded-2xl p-3 text-sm ${actionMessage.fromUserId === currentUser.id ? "bg-purple-600 text-white" : "bg-gray-100 dark:bg-neutral-800"}`}>
+            <p className="whitespace-pre-wrap break-words">{actionMessage.text || messagePreview(actionMessage)}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            {!blocked && <>
+              <button type="button" onClick={() => {
+                setEditing(undefined); setReplyTo(actionMessage); closeActions(); composerRef.current?.focus();
+              }}>Ответить</button>
+              {CHAT_REACTIONS.map((reaction) => (
+                <button className="grid size-9 place-items-center rounded-lg text-xl hover:bg-purple-500/15" key={reaction} type="button" aria-label={`Реакция ${reaction}`}
+                  aria-pressed={actionMessage.reactions?.[currentUser.id] === reaction}
+                  onClick={() => reactToMessage(actionMessage.id, reaction)}>{reaction}</button>
+              ))}
+            </>}
+            {actionMessage.fromUserId === currentUser.id && <>
+              {!blocked && now < actionDeadline && <button type="button" onClick={() => {
+                const clickedAt = Date.now();
+                setNow(clickedAt);
+                if (clickedAt >= actionDeadline) return;
+                setEditing(actionMessage); setEditedText(actionMessage.text); closeActions(); composerRef.current?.focus();
+              }}>Редактировать</button>}
+              <button type="button" onClick={() => {
+                if (!window.confirm("Удалить сообщение?")) return;
+                deleteMessage(actionMessage.id);
+                if (editing?.id === actionMessage.id) setEditing(undefined);
+                if (replyTo?.id === actionMessage.id) setReplyTo(undefined);
+                closeActions();
+              }}>Удалить</button>
+            </>}
+          </div>
+          <button type="button" onClick={closeActions} className="text-sm font-semibold text-gray-600 hover:underline dark:text-gray-300">Закрыть</button>
+        </div>}
+      </dialog>
 
       {blocked ? (
         <div className="border-t border-gray-200 p-4 text-center text-sm text-amber-700 dark:border-neutral-800 dark:text-amber-400">

@@ -638,3 +638,16 @@ body:has(.glass-header[data-feed-hidden="true"]:not(:focus-within)) .feed-toolba
   .chat-disclosure { transition: none; }
   .surface-enter { animation: none; }
 }
+
+.message-actions-dialog[open] {
+  animation: modal-in 240ms cubic-bezier(.2, .75, .25, 1) both;
+}
+
+.message-actions-dialog::backdrop {
+  background: rgb(20 12 32 / 28%);
+  backdrop-filter: blur(10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-actions-dialog[open] { animation: none; }
+}
