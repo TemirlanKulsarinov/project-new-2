@@ -57,8 +57,8 @@ export default function PostCard({ post, review = false, showRevealTime = false,
         )}
       </div>
 
-      <div className="flex-grow min-w-0">
-        <div className="flex items-center gap-x-2 gap-y-1 flex-wrap mb-1 min-w-0">
+      <div className="relative flex-grow min-w-0">
+        <div className={`flex items-center gap-x-2 gap-y-1 flex-wrap mb-1 min-w-0 ${feedActions ? "min-h-9 pr-10" : ""}`}>
           {isAnon || !author ? (
             <span className="font-bold text-[15px] text-gray-500 dark:text-gray-400">Анонимный автор</span>
           ) : (
@@ -77,6 +77,7 @@ export default function PostCard({ post, review = false, showRevealTime = false,
           </span>}
           <TimeAgo ts={post.createdAt} className="text-sm text-gray-400 dark:text-neutral-500 truncate" />
         </div>
+        {feedActions}
 
         <h3 className="font-semibold text-[15px] text-black dark:text-white mb-0.5 break-words">
           <Link href={postHref} onClick={stop} className="hover:underline">
@@ -119,7 +120,6 @@ export default function PostCard({ post, review = false, showRevealTime = false,
 
           <BookmarkButton post={post} />
           <RepostButton post={post} />
-          {feedActions}
           <RevealSubscription post={post} />
           {isAnon && post.revealAt && <span className="text-xs font-semibold text-purple-700 dark:text-purple-300">
             Раскрытие {new Date(post.revealAt).toLocaleString("ru-RU")}

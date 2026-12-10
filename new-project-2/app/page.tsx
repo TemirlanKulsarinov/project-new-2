@@ -211,9 +211,9 @@ export default function ExplorePage() {
           </>
         )}
         {ready && shown.map((post) => <PostCard key={post.id} post={post} showRevealTime={tab === "recent"} feedActions={
-          <details onClick={(event)=>event.stopPropagation()} className="ml-auto max-w-full text-sm">
+          <details onClick={(event)=>event.stopPropagation()} className="absolute right-0 top-0 text-sm open:z-20">
             <summary aria-label="Настроить показ"
-              className="flex size-9 cursor-pointer list-none items-center justify-center rounded-full text-gray-500 transition-colors hover:text-purple-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none dark:text-neutral-400 dark:hover:text-purple-300 [&::-webkit-details-marker]:hidden">
+              className="flex size-9 cursor-pointer list-none items-center justify-center rounded-full text-gray-500 transition-[color,scale] duration-300 ease-in-out hover:text-purple-700 motion-safe:hover:scale-110 motion-safe:active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none dark:text-neutral-400 dark:hover:text-purple-300 [&::-webkit-details-marker]:hidden">
               <svg aria-hidden="true" className="size-5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
                 <path d="M1.75 4h5m3.5 0h4M1.75 8h2.5m3.5 0h6.5M1.75 12h7.5m3.5 0h1.5" />
                 <circle cx="8.5" cy="4" r="1.75" />
@@ -221,7 +221,7 @@ export default function ExplorePage() {
                 <circle cx="11" cy="12" r="1.75" />
               </svg>
             </summary>
-            <div className="mt-2 grid gap-2 text-left">
+            <div className="absolute right-0 top-full mt-1 grid w-48 gap-2 rounded-xl border border-gray-200 bg-white p-3 text-left shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
               <button type="button" className="text-left hover:underline" onClick={async ()=>{
                 if(await setPostHidden(post.id,true)) setUndo({message:"Пост скрыт из ленты",run:()=>setPostHidden(post.id,false)});
               }}>Скрыть пост</button>
