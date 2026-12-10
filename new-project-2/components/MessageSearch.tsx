@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import SearchPicker from "@/components/SearchPicker";
 import TimeAgo from "@/components/TimeAgo";
 import { inputClass } from "@/lib/ui";
 import { messageKinds, type MessageSearchHit } from "@/lib/messageSearch";
@@ -106,9 +107,8 @@ export default function MessageSearch({filters,onChange,chats,onClose}: {
         <button type="button" className="shrink-0 text-sm font-semibold" onClick={onClose}>Закрыть поиск</button>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1 [&_label]:text-xs">
-        <label>Переписка<select className={inputClass} value={filters.chat} onChange={event => change("chat",event.target.value)}>
-          <option value="">Все чаты</option>{chats.map(chat => <option key={chat.value} value={chat.value}>{chat.label}</option>)}
-        </select></label>
+        <SearchPicker label="Переписка" placeholder="Название чата или @логин" value={filters.chat || null} options={chats}
+          onChange={value => change("chat",value ?? "")} clearLabel="Все чаты" preserveSelection />
         <label>Тип<select className={inputClass} value={filters.kind} onChange={event => change("kind",event.target.value)}>
           {messageKinds.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>

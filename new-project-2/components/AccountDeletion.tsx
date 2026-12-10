@@ -2,7 +2,7 @@
 
 import { useContext, useId, useRef, useState } from "react";
 import { AppContext, DRAFT_KEY } from "@/context/AppContext";
-import Avatar from "@/components/Avatar";
+import UserSearchPicker from "@/components/UserSearchPicker";
 import { clearAccountDraftMedia } from "@/lib/mediaStore";
 import { inputClass } from "@/lib/ui";
 
@@ -11,8 +11,7 @@ const deleteButton = "w-fit rounded-full bg-red-700 px-4 py-2 font-semibold text
 
 export default function AccountDeletion({moderation=false}: {moderation?:boolean}) {
   const {currentUser,users,isModerator} = useContext(AppContext);
-  const [target,setTarget] = useState(0);
-  const [query,setQuery] = useState("");
+  const [target,setTarget] = useState<number | null>(null);
   const [confirmation,setConfirmation] = useState("");
   const [password,setPassword] = useState("");
   const [reason,setReason] = useState("");
@@ -20,19 +19,13 @@ export default function AccountDeletion({moderation=false}: {moderation?:boolean
   const [pending,setPending] = useState(false);
   const submitting = useRef(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const descriptionId = useId();
   if (!currentUser.id || moderation && !isModerator) return null;
 
-  const account = moderation ? users[target] : currentUser;
+  const account = moderation ? target === null ? undefined : users[target] : currentUser;
   const sameName = confirmation.trim().toLowerCase().replace(/^@/,"") === account?.username;
   const canSubmit = !pending && !!account && (moderation ? !!reason.trim() : sameName && password.length>=8);
-  const needle = query.trim().toLowerCase().replace(/^@/,"");
-  const matches = moderation && needle ? Object.values(users)
-    .filter(user => user.id !== currentUser.id && user.username.includes(needle))
-    .sort((a,b) => Number(b.username.startsWith(needle))-Number(a.username.startsWith(needle)) || a.username.localeCompare(b.username))
-    .slice(0,8) : [];
 
   const remove = async () => {
     if (submitting.current || !account || !canSubmit || moderation && !dialog.current?.open) return;
@@ -81,30 +74,7 @@ export default function AccountDeletion({moderation=false}: {moderation?:boolean
         } else void remove();
       }}>
         {moderation ? <>
-          <label className="grid gap-1 font-medium">Найти пользователя по @логину
-            <input ref={searchInput} type="search" autoComplete="off" maxLength={21} placeholder="@логин"
-              className={inputClass} value={query} disabled={pending} onChange={event => {
-                setQuery(event.target.value);setTarget(0);setError("");
-              }} />
-          </label>
-          {!account && needle && (matches.length ? <ul className="surface-enter divide-y divide-rose-100 overflow-hidden rounded-xl border border-rose-100 bg-white dark:divide-neutral-800 dark:border-neutral-800 dark:bg-neutral-900">
-            {matches.map(user => <li key={user.id}>
-              <button type="button" className="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-rose-50 focus-visible:bg-rose-50 dark:hover:bg-neutral-800 dark:focus-visible:bg-neutral-800"
-                onClick={() => {setTarget(user.id);setQuery(`@${user.username}`);}}>
-                <Avatar src={user.image} sizeClass="size-8" />
-                <span className="min-w-0"><span className="block truncate font-semibold">@{user.username}</span>
-                  <span className="block truncate text-xs text-gray-500 dark:text-neutral-400">{user.firstName} {user.lastName}</span></span>
-              </button>
-            </li>)}
-          </ul> : <p role="status" className="text-gray-500 dark:text-neutral-400">Пользователи не найдены.</p>)}
-          {account && <div className="flex items-center gap-3 rounded-xl border border-rose-200 bg-white px-3 py-2 dark:border-rose-900/70 dark:bg-neutral-900">
-            <Avatar src={account.image} sizeClass="size-9" />
-            <div className="min-w-0 flex-1"><p className="truncate font-semibold">@{account.username}</p>
-              <p className="truncate text-xs text-gray-500 dark:text-neutral-400">{account.firstName} {account.lastName}</p></div>
-            <button type="button" className="text-xs font-semibold text-rose-700 dark:text-rose-300" onClick={() => {
-              setTarget(0);setQuery("");searchInput.current?.focus();
-            }}>Сменить</button>
-          </div>}
+          <UserSearchPicker value={target} onChange={id => {setTarget(id);setError("");}} disabled={pending} />
           <label className="grid gap-1 font-medium">Причина удаления
             <textarea className={inputClass} required maxLength={300} rows={2} disabled={pending}
               value={reason} onChange={event => setReason(event.target.value)} />

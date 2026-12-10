@@ -2,6 +2,7 @@
 import React, { useContext, useEffect, useState } from "react";
 import Link from "next/link";
 import { AppContext } from "@/context/AppContext";
+import SearchPicker from "@/components/SearchPicker";
 import PostCard from "@/components/PostCard";
 import PostSkeleton from "@/components/PostSkeleton";
 import BackBar from "@/components/BackBar";
@@ -69,10 +70,9 @@ export default function SavedPage() {
         <h1 className="text-2xl font-black text-black dark:text-white">Сохранённое</h1>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <input type="search" aria-label="Поиск в сохранённом" placeholder="Поиск в сохранённом" value={query} onChange={event => setQuery(event.target.value)} className={inputClass} />
-          <select aria-label="Выбрать папку" value={selected} onChange={event => setSelected(event.target.value)} className={inputClass}>
-            <option value="all">Все сохранённые</option><option value="0">Без папки</option>
-            {folders.map(folder => <option key={folder.id} value={folder.id}>{folder.title}</option>)}
-          </select>
+          <SearchPicker label="Выбрать папку" placeholder="Поиск по папкам" value={selected === "all" ? null : selected}
+            options={[{value:"0",label:"Без папки"},...folders.map(folder => ({value:String(folder.id),label:folder.title}))]}
+            onChange={value => setSelected(value ?? "all")} clearLabel="Все сохранённые" preserveSelection />
         </div>
         <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={async event => {
           event.preventDefault();
@@ -102,14 +102,11 @@ export default function SavedPage() {
       ) : (
         saved.map(post => <div key={post.id}>
           <PostCard post={post} />
-          <label className="flex items-center gap-2 px-5 pb-3 text-sm">Папка
-            <select aria-label={`Папка для поста «${post.title}»`} disabled={busy} value={assignment.get(post.id) ?? 0}
-              onChange={event => void update({action:"move",post:post.id,folder:Number(event.target.value) || null})}
-              className="rounded-lg border px-2 py-1 dark:bg-neutral-900">
-              <option value={0}>Без папки</option>
-              {folders.map(folder => <option key={folder.id} value={folder.id}>{folder.title}</option>)}
-            </select>
-          </label>
+          <div className="max-w-sm px-5 pb-3">
+            <SearchPicker label={`Папка для поста «${post.title}»`} placeholder="Название папки" disabled={busy}
+              value={assignment.get(post.id) ?? null} options={folders.map(folder => ({value:folder.id,label:folder.title}))}
+              onChange={folder => void update({action:"move",post:post.id,folder})} clearLabel="Убрать из папки" preserveSelection />
+          </div>
         </div>)
       )}
     </div>

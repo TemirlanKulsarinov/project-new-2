@@ -3,6 +3,8 @@ import React, { useContext, useEffect, useState } from "react";
 import Link from "next/link";
 import { AccountReport, AppContext, Report } from "@/context/AppContext";
 import { restrictionLabels, type RestrictionKind } from "@/lib/social";
+import SearchPicker from "@/components/SearchPicker";
+import UserSearchPicker from "@/components/UserSearchPicker";
 import AppealsPanel from "@/components/AppealsPanel";
 import AccountDeletion from "@/components/AccountDeletion";
 import ModerationStats from "@/components/ModerationStats";
@@ -152,12 +154,9 @@ export default function ModerationPanel() {
         {tab === "reports" && <div className="surface-enter">
           <div className="border-b border-gray-200 p-5 dark:border-neutral-800">
             <div className="flex flex-wrap gap-3 text-sm">
-              <label className="grid gap-1">Причина жалобы
-                <select value={reasonFilter} onChange={event => setReasonFilter(event.target.value)} className="max-w-full rounded-lg border px-2 py-1 dark:bg-neutral-900">
-                  <option value="">Все причины</option>
-                  {reasons.map(reason => <option key={reason} value={reason}>{reason}</option>)}
-                </select>
-              </label>
+              <SearchPicker label="Причина жалобы" placeholder="Поиск по причинам" value={reasonFilter || null}
+                onChange={value => setReasonFilter(value ?? "")} options={reasons.map(reason => ({value:reason,label:reason}))}
+                clearLabel="Все причины" />
               <label className="grid gap-1">Порядок очереди
                 <select value={queueOrder} onChange={event => setQueueOrder(event.target.value as typeof queueOrder)} className="rounded-lg border px-2 py-1 dark:bg-neutral-900">
                   <option value="priority">Больше жалоб</option><option value="oldest">Дольше ждут</option>
@@ -375,7 +374,8 @@ export default function ModerationPanel() {
 
 function AccountRestrictionsPanel() {
   const {users,restrictions,restrictAccount} = useContext(AppContext);
-  const [userId,setUserId] = useState(0);
+  const [userId,setUserId] = useState<number | null>(null);
+  const target = userId !== null && users[userId]?.role === "user" ? userId : null;
   const [kind,setKind] = useState<RestrictionKind>("warning");
   const [reason,setReason] = useState("");
   const [hours,setHours] = useState(24);
@@ -386,18 +386,12 @@ function AccountRestrictionsPanel() {
     <h2 className="text-lg font-bold">Меры модерации</h2>
     <form className="grid gap-3 sm:grid-cols-2" onSubmit={async (event) => {
       event.preventDefault();
-      if (pending || !userId || !reason.trim() || kind === "ban" && !window.confirm("Заблокировать этот аккаунт?")) return;
+      if (pending || !target || !reason.trim() || kind === "ban" && !window.confirm("Заблокировать этот аккаунт?")) return;
       setPending(true);
-      if (await restrictAccount(userId,kind,reason.trim(),kind === "ban" && permanent ? undefined : hours)) setReason("");
+      if (await restrictAccount(target,kind,reason.trim(),kind === "ban" && permanent ? undefined : hours)) setReason("");
       setPending(false);
     }}>
-      <label className="grid gap-1 text-sm">Аккаунт
-        <select value={userId || ""} required onChange={(e)=>setUserId(Number(e.target.value))} className="rounded-lg bg-gray-100 p-2 dark:bg-neutral-900">
-          <option value="">Выбрать аккаунт</option>
-          {Object.values(users).filter((user)=>user.role==="user").sort((a,b)=>a.username.localeCompare(b.username))
-            .map((user)=><option key={user.id} value={user.id}>@{user.username}</option>)}
-        </select>
-      </label>
+      <UserSearchPicker value={target} onChange={setUserId} disabled={pending} regularOnly />
       <label className="grid gap-1 text-sm">Мера
         <select value={kind} onChange={(e)=>setKind(e.target.value as RestrictionKind)} className="rounded-lg bg-gray-100 p-2 dark:bg-neutral-900">
           {Object.entries(restrictionLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}
@@ -410,7 +404,7 @@ function AccountRestrictionsPanel() {
       <label className="grid gap-1 text-sm sm:col-span-2">Причина
         <textarea required maxLength={300} value={reason} onChange={(e)=>setReason(e.target.value)} className="rounded-lg bg-gray-100 p-2 dark:bg-neutral-900" />
       </label>
-      <button className="rounded-lg bg-purple-700 p-2 text-sm font-semibold text-white disabled:opacity-50" disabled={pending || !userId || !reason.trim()}>Применить меру</button>
+      <button className="rounded-lg bg-purple-700 p-2 text-sm font-semibold text-white disabled:opacity-50" disabled={pending || !target || !reason.trim()}>Применить меру</button>
     </form>
     <h3 className="font-semibold">История ограничений</h3>
     {restrictions.length ? <ul className="divide-y divide-gray-200 dark:divide-neutral-800">{restrictions.map((item)=>

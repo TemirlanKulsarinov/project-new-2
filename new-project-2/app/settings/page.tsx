@@ -4,6 +4,7 @@ import React, { useContext, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppContext, type User } from "@/context/AppContext";
 import { preferenceKinds } from "@/lib/social";
+import SearchPicker from "@/components/SearchPicker";
 import AccountDeletion from "@/components/AccountDeletion";
 import Avatar from "@/components/Avatar";
 import BackBar from "@/components/BackBar";
@@ -91,13 +92,9 @@ function SettingsForm({ currentUser }: { currentUser: User }) {
         <input type="url" maxLength={400} value={linkUrl} onChange={(event) => setLinkUrl(event.target.value)}
           placeholder="https://…" className={inputClass} />
       </label>
-      <label className={labelClass}>Закреплённый пост
-        <select className={inputClass} value={pinnedPostId ?? ""}
-          onChange={(event) => setPinnedPostId(Number(event.target.value) || undefined)}>
-          <option value="">Без закрепления</option>
-          {pinnablePosts.map(({id,title}) => <option key={id} value={id}>{title}</option>)}
-        </select>
-      </label>
+      <SearchPicker label="Закреплённый пост" placeholder="Поиск по заголовку" value={pinnedPostId ?? null}
+        options={pinnablePosts.map(({id,title}) => ({value:id,label:title}))}
+        onChange={value => setPinnedPostId(value ?? undefined)} disabled={saving} clearLabel="Снять закрепление" preserveSelection />
       <div className="flex justify-end pt-1">
         <button type="submit" disabled={saving} className={`${primaryBtn} outline-2 outline-offset-2 outline-transparent transition-[outline-color] hover:outline-violet-500 focus-visible:outline-violet-500`}>{saving ? "Сохраняем…" : "Сохранить"}</button>
       </div>
