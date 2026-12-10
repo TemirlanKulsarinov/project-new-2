@@ -67,7 +67,7 @@ export default function AccountDeletion({moderation=false}: {moderation?:boolean
   };
 
   return <section className="border-t border-gray-200 p-5 dark:border-neutral-800">
-    <details className={`mx-auto max-w-lg ${moderation ? "group rounded-2xl border border-rose-200/80 bg-rose-50/50 p-4 dark:border-rose-900/70 dark:bg-rose-950/15 sm:p-5" : ""}`}>
+    <details open={moderation || undefined} className={`mx-auto max-w-lg ${moderation ? "group rounded-2xl border border-rose-200/80 bg-rose-50/50 p-4 dark:border-rose-900/70 dark:bg-rose-950/15 sm:p-5" : ""}`}>
       <summary className={`cursor-pointer font-semibold text-red-700 dark:text-red-400 ${moderation ? "flex list-none items-center justify-between gap-3 focus-visible:outline-2 [&::-webkit-details-marker]:hidden" : ""}`}>
         {moderation ? "Удаление аккаунтов" : "Удаление аккаунта"}
         {moderation && <span aria-hidden="true" className="text-lg leading-none transition-transform group-open:rotate-45 motion-reduce:transition-none">+</span>}
