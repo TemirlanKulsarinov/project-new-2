@@ -7,7 +7,7 @@ import { AppContext } from "@/context/AppContext";
 import AccountRow from "@/components/AccountRow";
 import PostCard from "@/components/PostCard";
 import { matchesUser, userSearchTerms } from "@/lib/search";
-import { hashtags } from "@/lib/social";
+import { hashtags, postHashtags } from "@/lib/social";
 import { PERIODS, postsInPeriod, type TrendPeriod, TOPICS } from "@/lib/trends";
 import { cardClass, inputClass } from "@/lib/ui";
 
@@ -33,7 +33,7 @@ function SearchResults({initial}: {initial: string}) {
   const blocked = useMemo(() => new Set([...blockedUserIds, ...blockedByUserIds]), [blockedUserIds, blockedByUserIds]);
   const searchablePosts = useMemo(() => posts.filter((post) => !blocked.has(post.userId)).map((post) => {
     const text = `${post.title} ${post.body}`.toLowerCase();
-    const tags = new Set(hashtags(text));
+    const tags = new Set(postHashtags(post));
     for (const topic of TOPICS) {
       if (topic.terms.some((term) => text.includes(term))) tags.add(topic.tag);
     }

@@ -75,7 +75,7 @@ export async function socialSnapshot(actor: SocialActor): Promise<SocialSnapshot
       ), post_rows AS (
         SELECT p.id, CASE WHEN p.revealed_at IS NOT NULL OR p.author_id = $1 OR $2
           THEN p.author_id + ${offset} ELSE 0 END AS "userId",
-          p.title, p.body, ${ms("p.created_at")} AS "createdAt",
+          p.title, p.body, p.tags, ${ms("p.created_at")} AS "createdAt",
           p.revealed_at IS NULL AS "isAnonymous", p.reveal_mode AS "revealMode",
           ${ms("p.reveal_at")} AS "revealAt", ${ms("p.revealed_at")} AS "revealedAt",
           COALESCE(p.reveal_likes, 0) AS "revealLikes",

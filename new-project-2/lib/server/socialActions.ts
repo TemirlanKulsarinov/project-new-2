@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { profileIdOffset } from "@/lib/server/accounts";
 import { SocialError, activeRestriction, transaction, type SocialActor } from "@/lib/server/social";
-import { CHAT_REACTIONS, MESSAGE_EDIT_WINDOW_MS, POST_EDIT_WINDOW_MS, hashtags, preferenceKinds, restrictionLabels } from "@/lib/social";
+import { CHAT_REACTIONS, MESSAGE_EDIT_WINDOW_MS, POST_EDIT_WINDOW_MS, hashtags, preferenceKinds, restrictionLabels, MAX_POST_TAGS, normalizePostTag } from "@/lib/social";
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 type Input = Record<string, unknown>;
@@ -87,13 +87,17 @@ async function postAction(client: PoolClient, actor: SocialActor, body: Input) {
     const settings = body.reveal as Input | undefined;
     const mode = settings?.mode;
     required(mode === "public" || mode === "time" || mode === "likes");
+    const submittedTags = body.tags ?? [];
+    required(Array.isArray(submittedTags) && submittedTags.length <= MAX_POST_TAGS, "Добавьте не больше 8 хэштегов.");
+    const tags = submittedTags.map((value: unknown) => typeof value === "string" && normalizePostTag(value));
+    required(tags.every(Boolean), "Проверьте написание хэштегов.");
     const ids = await attachmentIds(client, body.media, actor, true);
     const { rows: [{ id }] } = await client.query<{ id: number }>(`
-      INSERT INTO public.posts (author_id,title,body,reveal_mode,reveal_likes,reveal_at,revealed_at)
-      VALUES ($1,$2,$3,$4,$5,now() + ($6::int * interval '1 minute'), CASE WHEN $4='public' THEN now() END)
+      INSERT INTO public.posts (author_id,title,body,reveal_mode,reveal_likes,reveal_at,revealed_at,tags)
+      VALUES ($1,$2,$3,$4,$5,now() + ($6::int * interval '1 minute'), CASE WHEN $4='public' THEN now() END,$7)
       RETURNING id
     `, [actor.id, clean(body.title, 80), clean(body.text, 600), mode, mode === "likes" ? integer(settings?.likes, 1, 100) : null,
-      mode === "time" ? integer(settings?.minutes, 1, 30 * 24 * 60) : null]);
+      mode === "time" ? integer(settings?.minutes, 1, 30 * 24 * 60) : null, [...new Set(tags)]]);
     if (ids.length) await client.query("UPDATE public.social_media SET post_id=$1 WHERE id=ANY($2::uuid[])", [id, ids]);
     return { id };
   }

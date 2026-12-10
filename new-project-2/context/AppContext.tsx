@@ -47,6 +47,7 @@ export type RevealStyle = typeof REVEAL_STYLES[number];
 
 
 export interface Post {
+  tags?: string[];
   id: number;
   userId: number;
   title: string;
@@ -188,7 +189,7 @@ interface AppContextType {
   toasts: ToastItem[];
   toggleTheme: () => void;
   updateUser: (id: number, firstName: string, lastName: string, bio: string) => Promise<boolean>;
-  addPost: (title: string, body: string, settings: RevealSettings, media?: PostMedia[]) => Promise<number | undefined>;
+  addPost: (title: string, body: string, settings: RevealSettings, media?: PostMedia[], tags?: string[]) => Promise<number | undefined>;
   editPost: (id: number, title: string, body: string) => Promise<boolean>;
   deletePost: (id: number, reason?: string) => Promise<"deleted" | "requested" | undefined>;
   rejectPostDeletion: (id: number, reason: string) => void;
@@ -466,8 +467,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [currentUserId, authStatus, applyAccount, pushToast]
   );
 
-  const addPost: AppContextType["addPost"] = async (title, text, settings, media) =>
-    (await mutate("createPost", { title, text, reveal: settings, media: media?.map(({ id }) => id) }, "Пост опубликован"))?.id;
+  const addPost: AppContextType["addPost"] = async (title, text, settings, media, tags) =>
+    (await mutate("createPost", { title, text, reveal: settings, tags, media: media?.map(({ id }) => id) }, "Пост опубликован"))?.id;
   const editPost: AppContextType["editPost"] = async (postId, title, text) => !!await mutate("editPost", { postId, title, text });
   const deletePost: AppContextType["deletePost"] = async (postId, reason) => {
     const result = (await mutate("deletePost", { postId, reason }))?.status;

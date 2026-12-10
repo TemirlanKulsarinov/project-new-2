@@ -3,7 +3,7 @@ import React, { useState, useContext, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { AppContext, FEED_PREFS_KEY } from "@/context/AppContext";
 import { FEED_ROTATION_KEY, PERIODS, postsInPeriod, trendScore, type TrendPeriod } from "@/lib/trends";
-import { hashtags } from "@/lib/social";
+import { postHashtags } from "@/lib/social";
 import PostCard from "@/components/PostCard";
 import PostSkeleton from "@/components/PostSkeleton";
 import { cardClass } from "@/lib/ui";
@@ -100,7 +100,7 @@ export default function ExplorePage() {
       const ranked = sorted.map((post) => ({
         post,
         score: trendScore(post)
-          + (hashtags(`${post.title} ${post.body}`).some((tag) => subscribedTags.has(tag)) ? 6 : 0)
+          + (postHashtags(post).some((tag) => subscribedTags.has(tag)) ? 6 : 0)
           + (!post.isAnonymous && subscriptions.has(post.userId) ? 4 : 0),
       }));
       ranked.sort((a,b) => b.score-a.score || b.post.createdAt-a.post.createdAt);

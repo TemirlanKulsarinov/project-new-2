@@ -86,8 +86,8 @@ export default function PostCard({ post, review = false, showRevealTime = false 
           {post.body}
         </p>
 
-        <PostTags title={post.title} body={post.body} />
         <PostMediaGallery media={post.media} />
+        <PostTags post={post} />
 
         {isAnon && post.revealMode === "likes" && (
           <div className="mt-3 max-w-xs" aria-label={`Прогресс раскрытия: ${progress}%`}>

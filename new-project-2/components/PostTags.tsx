@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { hashtags } from "@/lib/social";
+import type { Post } from "@/context/AppContext";
+import { postHashtags } from "@/lib/social";
 
-export default function PostTags({ title, body }: { title: string; body: string }) {
-  const tags = hashtags(`${title} ${body}`);
+export default function PostTags({ post }: { post: Pick<Post, "title" | "body" | "tags"> }) {
+  const tags = postHashtags(post);
   if (!tags.length) return null;
   return (
     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">

@@ -38,3 +38,14 @@ export type PreferenceKind = typeof preferenceKinds[number];
 export const restrictionLabels = { warning: "Предупреждение", posts: "Ограничение публикаций", messages: "Ограничение переписки", ban: "Блокировка аккаунта" } as const;
 export type RestrictionKind = keyof typeof restrictionLabels;
 export type AccountRestriction = { id: number; userId: number; kind: RestrictionKind; reason: string; createdAt: number; endsAt: number | null };
+
+export const MAX_POST_TAGS = 8;
+
+export function normalizePostTag(value: string) {
+  const tag = value.trim().toLowerCase().replace(/^#/, "");
+  return /^[\p{L}\p{N}_]{1,40}$/u.test(tag) ? `#${tag}` : undefined;
+}
+
+export function postHashtags({ title, body, tags = [] }: Pick<Post, "title" | "body" | "tags">) {
+  return [...new Set([...tags, ...hashtags(`${title} ${body}`)])];
+}

@@ -6,6 +6,7 @@ import { loadDraftMedia, saveDraftMedia } from "@/lib/mediaStore";
 import type { PostMedia } from "@/lib/mediaStore";
 import { uploadSocialFiles } from "@/lib/socialMedia";
 import type { RevealMode } from "@/lib/social";
+import PostTagPicker from "@/components/PostTagPicker";
 import BackBar from "@/components/BackBar";
 import { cardClass, inputClass, primaryBtn } from "@/lib/ui";
 
@@ -171,7 +172,10 @@ function DraftWorkspace({userId}: {userId: number}) {
           }}>Удалить</button>
         </li>)}</ul>}
     </section>
-    <PostComposer key={selected} draftId={selected} onDraftChange={refresh} onPublishing={setBusy} />
+    <PostComposer key={selected} draftId={selected} onDraftChange={refresh} onPublishing={setBusy} onPublished={() => {
+      setSelected(`${userId}:${crypto.randomUUID()}`);
+      refresh();
+    }} />
   </>;
 }
 
@@ -193,12 +197,13 @@ function DraftThumbnail({id}: {id: string}) {
   return source ? <img src={source} alt="" className="h-9 w-9 rounded object-cover" /> : null;
 }
 
-function PostComposer({ draftId, onDraftChange, onPublishing }: { draftId: string; onDraftChange: () => void; onPublishing: (busy: boolean) => void }) {
+function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { draftId: string; onDraftChange: () => void; onPublishing: (busy: boolean) => void; onPublished: () => void }) {
   const router = useRouter();
   const { addPost } = useContext(AppContext);
 
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
   const [revealLikes, setRevealLikes] = useState<number>(5);
   const [revealMode, setRevealMode] = useState<RevealMode>("likes");
   const [revealMinutes, setRevealMinutes] = useState(60);
@@ -222,9 +227,10 @@ function PostComposer({ draftId, onDraftChange, onPublishing }: { draftId: strin
         }
         const raw = localStorage.getItem(textKey);
         if (raw) {
-          const draft = JSON.parse(raw) as { title?: string; body?: string; revealLikes?: number; revealMode?: RevealMode; revealMinutes?: number };
+          const draft = JSON.parse(raw) as { title?: string; body?: string; revealLikes?: number; revealMode?: RevealMode; revealMinutes?: number; tags?: string[] };
           setTitle(draft.title ?? "");
           setBody(draft.body ?? "");
+          if (Array.isArray(draft.tags)) setTags(draft.tags.filter((tag) => typeof tag === "string"));
           if (draft.revealMode === "time" || draft.revealMode === "public") setRevealMode(draft.revealMode);
           if (typeof draft.revealMinutes === "number") setRevealMinutes(draft.revealMinutes);
           if (typeof draft.revealLikes === "number") setRevealLikes(draft.revealLikes);
@@ -247,16 +253,17 @@ function PostComposer({ draftId, onDraftChange, onPublishing }: { draftId: strin
     return () => { active = false; };
   }, [textKey, draftId]);
 
-  const saveText = (nextTitle: string, nextBody: string, nextThreshold: number, mode = revealMode, minutes = revealMinutes, files = mediaFiles) => {
+  const saveText = (nextTitle: string, nextBody: string, nextThreshold: number, mode = revealMode, minutes = revealMinutes, files = mediaFiles, nextTags = tags) => {
     setTitle(nextTitle);
     setBody(nextBody);
+    setTags(nextTags);
     setRevealLikes(nextThreshold);
     setRevealMode(mode);
     setRevealMinutes(minutes);
     try {
-      if (!nextTitle && !nextBody && nextThreshold === 5 && mode === "likes" && !files.length) localStorage.removeItem(textKey);
+      if (!nextTitle && !nextBody && nextThreshold === 5 && mode === "likes" && !files.length && !nextTags.length) localStorage.removeItem(textKey);
       else localStorage.setItem(textKey, JSON.stringify({
-        title: nextTitle, body: nextBody, revealLikes: nextThreshold, revealMode: mode, revealMinutes: minutes, updatedAt: Date.now(),
+        title: nextTitle, body: nextBody, revealLikes: nextThreshold, revealMode: mode, revealMinutes: minutes, tags: nextTags, updatedAt: Date.now(),
       }));
       onDraftChange();
     } catch {
@@ -304,15 +311,17 @@ function PostComposer({ draftId, onDraftChange, onPublishing }: { draftId: strin
       const media: PostMedia[] = (await uploadSocialFiles(mediaFiles)).map((file) => ({
         ...file, kind: file.mimeType.split("/")[0] as PostMedia["kind"],
       }));
-      const id = await addPost(title.trim(), body.trim(), {mode: revealMode, likes, minutes: revealMinutes}, media);
-      if (id === undefined) { setPublishing(false); onPublishing(false); return; }
+      const id = await addPost(title.trim(), body.trim(), {mode: revealMode, likes, minutes: revealMinutes}, media, tags);
+      if (id === undefined) return;
       try {
         localStorage.removeItem(textKey);
       } catch {}
       await saveDraftMedia(draftId, []).catch(() => {});
-      router.push(`/post/${id}`);
+      onPublished();
+      router.replace(`/post/${id}`);
     } catch (error) {
       setMediaError(error instanceof Error ? error.message : "Не удалось сохранить вложения. Попробуйте ещё раз.");
+    } finally {
       setPublishing(false);
       onPublishing(false);
     }
@@ -343,6 +352,9 @@ function PostComposer({ draftId, onDraftChange, onPublishing }: { draftId: strin
             />
             <div className="text-right text-xs text-gray-400 dark:text-neutral-500 mt-1">{body.length}/600</div>
           </div>
+
+          <PostTagPicker tags={tags}
+            onChange={(nextTags) => saveText(title, body, revealLikes, revealMode, revealMinutes, mediaFiles, nextTags)} />
 
           <section className="rounded-2xl border border-dashed border-gray-300 bg-gray-50 p-4 dark:border-neutral-700 dark:bg-neutral-900/60">
             <div className="flex flex-wrap items-center justify-between gap-3">
