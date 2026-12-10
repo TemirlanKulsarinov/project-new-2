@@ -1,16 +1,25 @@
 "use client";
-import React, { useCallback, useContext, useRef, useState } from "react";
+import React, { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { AppContext, AppNotification } from "@/context/AppContext";
 import TimeAgo from "@/components/TimeAgo";
+import { restrictionLabels } from "@/lib/social";
 import { useDismiss } from "@/lib/useModal";
 
 export default function NotificationsBell() {
-  const router = useRouter();
-  const { notifications, unreadCount, users, posts, markNotificationsRead } = useContext(AppContext);
+  const { notifications, unreadCount, users, posts, restrictions, markNotificationsRead } = useContext(AppContext);
   const [open, setOpen] = useState(false);
+  const [selected,setSelected] = useState<AppNotification | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const bell = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const detailId = useId();
   const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    if (selected && node && !node.open) node.showModal();
+  },[selected]);
+  const closeDetail = () => dialog.current?.close();
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, close, ref);
 
@@ -18,16 +27,16 @@ export default function NotificationsBell() {
 
   const describe = (n: AppNotification) => {
     const post = posts.find((p) => p.id === n.postId);
-    const title = post ? `«${post.title}»` : "";
+    const title = post ? ` «${post.title}»` : "";
     const from = n.fromUserId ? users[n.fromUserId]?.username : undefined;
-    if (n.type === "reveal") return `Автор поста ${title} раскрыт.`;
+    if (n.type === "reveal") return `Автор поста${title} раскрыт.`;
     if (n.type === "moderation") return n.detail ?? "Модератор рассмотрел жалобу.";
     if (groupMention(n)) return n.type === "message" ? "Новое сообщение в группе." : `@${from ?? "участник"} упомянул вас или ответил в группе.`;
     if (n.type === "message") return from ? `Новое сообщение от @${from}.` : "Новое сообщение.";
-    if (n.type === "mention") return `@${from ?? "автор"} упомянул вас в комментарии ${title}.`;
-    if (n.type === "comment") return `@${from ?? "кто-то"} оставил комментарий к вашему посту ${title}.`;
+    if (n.type === "mention") return `@${from ?? "автор"} упомянул вас в комментарии${title}.`;
+    if (n.type === "comment") return `@${from ?? "кто-то"} оставил комментарий к вашему посту${title}.`;
     const what = n.commentId ? "комментарий в посте" : "пост";
-    return `Жалоба на ${what} ${title}${from ? ` от @${from}` : ""}.`;
+    return `Жалоба на ${what}${title}${from ? ` от @${from}` : ""}.`;
   };
 
   const dot: Record<AppNotification["type"], string> = {
@@ -39,9 +48,33 @@ export default function NotificationsBell() {
     message: "bg-violet-500",
   };
 
+  const titles: Record<AppNotification["type"],string> = {
+    moderation:"Решение модерации", reveal:"Автор раскрыт", comment:"Новый комментарий",
+    report:"Жалоба", mention:"Упоминание или ответ", message:"Новое сообщение",
+  };
+  const reasonSeparator = ". Причина: ";
+  const reasonAt = selected?.type === "moderation" ? selected.detail?.indexOf(reasonSeparator) ?? -1 : -1;
+  const decision = selected && reasonAt >= 0 ? selected.detail?.slice(0,reasonAt) : undefined;
+  const reason = selected && reasonAt >= 0 ? selected.detail?.slice(reasonAt+reasonSeparator.length) : undefined;
+  const restrictionKind = Object.entries(restrictionLabels).find(([,label]) => label === decision)?.[0];
+  const restriction = selected && restrictionKind ? restrictions.find(item =>
+    item.kind === restrictionKind && item.reason === reason && Math.abs(item.createdAt-selected.createdAt)<1000) : undefined;
+  const post = selected && posts.find(item => item.id === selected.postId);
+  const group = selected && groupMention(selected);
+  const sender = selected?.fromUserId ? users[selected.fromUserId] : undefined;
+  const postLink = selected && post
+    ? `/post/${post.id}${selected.type === "report" ? "?review=1" : ""}${selected.commentId && post.comments.some(comment => comment.id === selected.commentId) ? `#comment-${selected.commentId}` : ""}`
+    : null;
+  const action = postLink ? {href:postLink,label:"Открыть пост"}
+    : group ? {href:`/messages/group/${group}`,label:"Открыть переписку"}
+    : selected?.type === "message" && sender ? {href:`/messages/${sender.username}`,label:"Открыть переписку"}
+    : restrictionKind ? {href:"/appeals",label:"Ограничения и апелляции"}
+    : null;
+
   return (
     <div className="relative" ref={ref}>
       <button
+        ref={bell}
         onClick={() => setOpen((o) => !o)}
         aria-label={unreadCount ? `Уведомления: ${unreadCount} новых` : "Уведомления"}
         aria-haspopup="menu"
@@ -79,13 +112,11 @@ export default function NotificationsBell() {
             {notifications.slice(0, 30).map((n) => (
               <li key={n.id}>
                 <button
+                  aria-haspopup="dialog"
                   onClick={() => {
                     markNotificationsRead(n.id);
-                    const group = groupMention(n);
-                    if (!group && n.type === "message" && n.fromUserId && users[n.fromUserId]) router.push(`/messages/${users[n.fromUserId].username}`);
-                    if (group) router.push(`/messages/group/${group}`);
-                    if (n.postId !== null) router.push(`/post/${n.postId}${n.type === "report" ? "?review=1" : ""}`);
                     setOpen(false);
+                    setSelected(n);
                   }}
                   className={`w-full text-left px-4 py-3 flex gap-3 items-start hover:bg-gray-50 dark:hover:bg-neutral-800 transition ${n.read ? "" : "bg-purple-50/60 dark:bg-purple-900/10"}`}
                 >
@@ -100,6 +131,33 @@ export default function NotificationsBell() {
           </ul>
         </div>
       )}
+      <dialog ref={dialog} aria-labelledby={titleId} aria-describedby={detailId}
+        onClose={() => {setSelected(null);bell.current?.focus({preventScroll:true});}}
+        onClick={event => { if (event.target === event.currentTarget) closeDetail(); }}
+        className="modal-panel fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-gray-200 bg-white p-0 text-gray-950 shadow-2xl backdrop:bg-black/45 backdrop:backdrop-blur-md dark:border-neutral-700 dark:bg-neutral-900 dark:text-white">
+        {selected && <div className="space-y-4 p-5 sm:p-6">
+          <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-neutral-400">
+            <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dot[selected.type]}`} />
+            <time dateTime={new Date(selected.createdAt).toISOString()}>
+              {new Intl.DateTimeFormat("ru-RU",{dateStyle:"medium",timeStyle:"short"}).format(selected.createdAt)}
+            </time>
+          </div>
+          <h2 id={titleId} className="break-words text-xl font-bold">{decision ?? titles[selected.type]}</h2>
+          <div id={detailId} className="space-y-2 text-sm text-gray-700 dark:text-neutral-300">
+            {reason !== undefined ? <div className="rounded-xl bg-gray-100 p-3 dark:bg-neutral-800">
+              <p className="font-semibold">Причина</p>
+              <p className="whitespace-pre-wrap break-words">{reason}</p>
+            </div> : <p className="whitespace-pre-wrap break-words">{describe(selected)}</p>}
+            {restriction?.endsAt != null && <p>Действует до {new Intl.DateTimeFormat("ru-RU",{dateStyle:"medium",timeStyle:"short"}).format(restriction.endsAt)}</p>}
+          </div>
+          <div className="flex flex-wrap justify-end gap-2 text-sm">
+            <button type="button" onClick={closeDetail} className="rounded-full border border-gray-200 px-4 py-2 font-semibold dark:border-neutral-700">Закрыть</button>
+            {action && <Link href={action.href} onClick={closeDetail} className="rounded-full bg-purple-700 px-4 py-2 font-semibold text-white transition-colors hover:bg-purple-800">
+              {action.label}
+            </Link>}
+          </div>
+        </div>}
+      </dialog>
     </div>
   );
 }
