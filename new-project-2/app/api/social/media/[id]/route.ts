@@ -14,6 +14,8 @@ export async function GET(request: NextRequest, {params}: {params:Promise<{id:st
       LEFT JOIN public.messages m ON m.id=f.message_id
       WHERE f.id=$1 AND f.ready AND (
         (m.id IS NOT NULL AND $2 IN (m.sender_id,m.recipient_id)) OR
+        EXISTS (SELECT 1 FROM public.forwarded_media x JOIN public.messages copy ON copy.id=x.message_id
+          WHERE x.media_id=f.id AND $2 IN (copy.sender_id,copy.recipient_id)) OR
         (p.id IS NOT NULL AND ($3 OR NOT EXISTS (
           SELECT 1 FROM public.relationships WHERE kind='block' AND
             ((source_id=$2 AND target_id=p.author_id) OR (source_id=p.author_id AND target_id=$2))

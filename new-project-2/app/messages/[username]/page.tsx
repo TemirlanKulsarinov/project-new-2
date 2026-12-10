@@ -8,6 +8,9 @@ import { uploadSocialFiles } from "@/lib/socialMedia";
 import Avatar from "@/components/Avatar";
 import BackBar from "@/components/BackBar";
 import TimeAgo from "@/components/TimeAgo";
+import { messenger } from "@/lib/messenger";
+import VoiceMessage, { VoicePreview } from "@/components/VoiceMessage";
+import { useChatCall } from "@/components/ChatCalls";
 import { cardClass, inputClass } from "@/lib/ui";
 
 export default function ConversationPage() {
@@ -19,6 +22,16 @@ export default function ConversationPage() {
 function Conversation({ username }: { username: string }) {
   const { ready, currentUser, users, messages, blockedUserIds, blockedByUserIds, sendMessage, editMessage, deleteMessage, reactToMessage, readConversation } = useContext(AppContext);
   const [text, setText] = useState("");
+  const [chatStatus, setChatStatus] = useState<{ pinnedId: number | null; typing: boolean }>();
+  const [firstUnread, setFirstUnread] = useState<number>();
+  const [gallery, setGallery] = useState(false);
+  const [forwardPeer, setForwardPeer] = useState("");
+  const [forwarding, setForwarding] = useState(false);
+  const [menuError, setMenuError] = useState("");
+  const lastTyping = useRef(0);
+  const menuBusy = useRef(false);
+  const gesture = useRef<{ x: number; y: number; timer: number }>(null);
+  const startCall = useChatCall();
   const [files, setFiles] = useState<File[]>([]);
   const [fileError, setFileError] = useState("");
   const sending = useRef(false);
@@ -50,16 +63,47 @@ function Conversation({ username }: { username: string }) {
   const blockedMe = recipient ? blockedByUserIds.includes(recipient.id) : false;
   const blocked = blockedByMe || blockedMe;
 
-  useEffect(() => {
-    const history = historyRef.current;
-    if (history && !query) history.scrollTop = history.scrollHeight;
-  }, [conversation.length, query]);
-
-  const unread = conversation.filter((message) => message.toUserId === currentUser.id && !message.readAt).at(-1)?.id;
+  const firstUnreadMessage = conversation.find((message) => message.toUserId === currentUser.id && !message.readAt)?.id;
+  const unread = conversation.findLast((message) => message.toUserId === currentUser.id && !message.readAt)?.id;
   const recipientId = recipient?.id;
+  const jump = (id: number, animate = true) => {
+    const target = document.getElementById(`chat-message-${id}`);
+    if (!target) return false;
+    target.scrollIntoView({ block: "nearest", behavior: animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant" });
+    return true;
+  };
   useEffect(() => {
-    if (recipientId && unread) readConversation(recipientId);
-  }, [recipientId, readConversation, unread]);
+    if (query || !historyRef.current) return;
+    if (firstUnreadMessage && jump(firstUnreadMessage, false)) return;
+    const history = historyRef.current;
+    if (!firstUnread) history.scrollTop = history.scrollHeight;
+  }, [conversation.length, firstUnread, firstUnreadMessage, query]);
+
+  useEffect(() => {
+    if (!recipientId || !unread) return;
+    const mark = () => {
+      if (document.hidden) return;
+      setFirstUnread(previous => previous ?? firstUnreadMessage);
+      readConversation(recipientId);
+    };
+    const timer = window.setTimeout(mark, 100);
+    document.addEventListener("visibilitychange", mark);
+    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", mark); };
+  }, [recipientId, readConversation, unread, firstUnreadMessage]);
+
+  useEffect(() => {
+    if (!recipientId || blocked) return;
+    const controller = new AbortController();
+    const refresh = () => {
+      if (!document.hidden) void messenger<{pinnedId:number|null;typing:boolean}>(`?peer=${recipientId}`, undefined, controller.signal)
+        .then(setChatStatus).catch(() => {});
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 1600);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [recipientId, blocked]);
+
+  useEffect(() => () => window.clearTimeout(gesture.current?.timer), []);
 
   const actionMessage = conversation.find((message) => message.id === actionId);
   const hasActionMessage = Boolean(actionMessage);
@@ -110,6 +154,20 @@ function Conversation({ username }: { username: string }) {
   const closeActions = () => {
     messageDialog.current?.close();
     setActionId(undefined);
+    setForwarding(false);
+    setForwardPeer("");
+    setMenuError("");
+  };
+  const openActions = (id: number, anchor: HTMLElement | null, openedAt: number) => {
+    messageAnchor.current = anchor;
+    setNow(openedAt);
+    setActionId(id);
+  };
+  const replyToMessage = (message: ChatMessage) => {
+    setEditing(undefined);
+    setReplyTo(message);
+    closeActions();
+    composerRef.current?.focus();
   };
   const actionDeadline = actionMessage ? actionMessage.createdAt + MESSAGE_EDIT_WINDOW_MS : 0;
   const editDeadline = editing ? editing.createdAt + MESSAGE_EDIT_WINDOW_MS : 0;
@@ -157,6 +215,7 @@ function Conversation({ username }: { username: string }) {
       const attachments = await uploadSocialFiles(files);
       if (await sendMessage(recipient.id, text, replyTo?.id, attachments)) {
         setText("");
+        void messenger("", { action: "typing", peer: recipient.id, active: false }).catch(() => {});
         setReplyTo(undefined);
         setFiles([]);
       }
@@ -171,10 +230,34 @@ function Conversation({ username }: { username: string }) {
   const needle = query.trim().toLowerCase();
   const visible = needle ? conversation.filter((message) => [message.text, ...(message.attachments ?? []).map(({ name }) => name)].some((value) => value.toLowerCase().includes(needle))) : conversation;
   const messagesById = new Map(conversation.map((message) => [message.id, message]));
+  const pinned = chatStatus?.pinnedId ? messagesById.get(chatStatus.pinnedId) : undefined;
+  const jumpTo = (id: number) => {
+    if (jump(id)) return;
+    setQuery("");
+    requestAnimationFrame(() => requestAnimationFrame(() => jump(id)));
+  };
+  const action = async (body: Record<string, unknown>) => {
+    if (menuBusy.current) return false;
+    menuBusy.current = true;
+    setMenuError("");
+    try {
+      await messenger("", body);
+      closeActions();
+      return true;
+    } catch (cause) {
+      setMenuError(cause instanceof Error ? cause.message : "Действие недоступно.");
+      return false;
+    } finally { menuBusy.current = false; }
+  };
 
   return (
     <div className={cardClass}>
-      <BackBar label="Сообщения" fallback="/messages" />
+      <BackBar label="Сообщения" fallback="/messages">
+        {!blocked && <div className="flex flex-wrap justify-end gap-2 text-xs">
+          <button type="button" onClick={() => startCall(recipient.id, recipient.username, false)}>Аудиозвонок</button>
+          <button type="button" onClick={() => startCall(recipient.id, recipient.username, true)}>Видеозвонок</button>
+        </div>}
+      </BackBar>
       <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-5 py-4 dark:border-neutral-800">
         <Link
           href={`/u/${recipient.username}`}
@@ -190,8 +273,10 @@ function Conversation({ username }: { username: string }) {
             <span className="block truncate text-sm text-gray-500 group-hover:underline dark:text-neutral-400">
               @{recipient.username}
             </span>
+            {!blocked && chatStatus?.typing && <span role="status" className="block text-xs text-purple-700 dark:text-purple-300">печатает…</span>}
           </span>
         </Link>
+        <button type="button" aria-expanded={gallery} onClick={() => setGallery(!gallery)} className="text-xs font-semibold">Медиа и файлы</button>
         <button ref={searchToggleRef} type="button" aria-label="Поиск в переписке"
           aria-expanded={searchOpen} aria-controls="conversation-search"
           className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-gray-600 hover:bg-gray-100 aria-expanded:text-violet-600 dark:text-gray-300 dark:hover:bg-neutral-800 dark:aria-expanded:text-violet-400"
@@ -221,6 +306,18 @@ function Conversation({ username }: { username: string }) {
           </div>
         </div>
       </div>
+      <div className="flex flex-wrap gap-3 px-4 text-xs font-semibold">
+        {pinned && <button type="button" className="max-w-full truncate py-2 text-purple-700 dark:text-purple-300"
+          onClick={() => jumpTo(pinned.id)}>Закреплено · {messagePreview(pinned)}</button>}
+        {firstUnread && messagesById.has(firstUnread) && <button type="button" className="py-2"
+          onClick={() => jumpTo(firstUnread)}>К непрочитанным</button>}
+      </div>
+      {gallery && <section aria-label="Медиа и файлы переписки" className="surface-enter max-h-72 space-y-3 overflow-y-auto border-b border-gray-200 p-4 dark:border-neutral-800">
+        {conversation.some(message => message.attachments?.length)
+          ? <ul className="grid grid-cols-2 gap-3">{conversation.flatMap(message => (message.attachments ?? []).map(file =>
+            <li key={`${message.id}:${file.id}`} className="min-w-0"><ChatAttachment file={file} /></li>))}</ul>
+          : <p className="text-sm text-gray-500">Вложений пока нет.</p>}
+      </section>}
       <div ref={historyRef} className="flex max-h-[60vh] min-h-[35vh] flex-col gap-3 overflow-y-auto p-5">
         {conversation.length === 0 && (
           <p className="m-auto text-center text-sm text-gray-500 dark:text-neutral-400">
@@ -236,15 +333,60 @@ function Conversation({ username }: { username: string }) {
           const reactions = Object.values(message.reactions ?? {});
           const own = message.fromUserId === currentUser.id;
           return (
-            <div key={message.id} className={`flex ${own ? "justify-end" : "justify-start"}`}>
-              <div data-message-bubble={own ? "outgoing" : "incoming"} className={`max-w-[85%] rounded-2xl px-4 py-2.5 ${
+            <div id={`chat-message-${message.id}`} key={message.id} className={`flex ${own ? "justify-end" : "justify-start"}`}>
+              <div data-message-bubble={own ? "outgoing" : "incoming"}
+                onContextMenu={event => {
+                  if (blocked && !own) return;
+                  if ((event.target as HTMLElement).closest("a,button,video,audio")) return;
+                  event.preventDefault();
+                  openActions(message.id, event.currentTarget, Date.now());
+                }}
+                onTouchStart={event => {
+                  if (blocked && !own || event.touches.length !== 1 || (event.target as HTMLElement).closest("a,button,audio,video")) return;
+                  const touch = event.touches[0];
+                  const anchor = event.currentTarget;
+                  window.clearTimeout(gesture.current?.timer);
+                  gesture.current = {
+                    x: touch.clientX, y: touch.clientY,
+                    timer: window.setTimeout(() => {
+                      gesture.current = null;
+                      openActions(message.id, anchor, Date.now());
+                    }, 480),
+                  };
+                }}
+                onTouchMove={event => {
+                  const start = gesture.current;
+                  const touch = event.touches[0];
+                  if (!start || !touch) return;
+                  const dx = touch.clientX-start.x;
+                  const dy = touch.clientY-start.y;
+                  if (Math.hypot(dx,dy)>12) window.clearTimeout(start.timer);
+                  if (!blocked && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                    event.currentTarget.style.translate = dx > 0 && Math.abs(dy) < 30 ? `${Math.min(dx * .55, 40)}px 0` : "";
+                  }
+                }}
+                onTouchEnd={event => {
+                  event.currentTarget.style.translate = "";
+                  const start = gesture.current;
+                  window.clearTimeout(start?.timer);
+                  gesture.current = null;
+                  const touch = event.changedTouches[0];
+                  if (!blocked && start && touch && touch.clientX-start.x>55 && Math.abs(touch.clientY-start.y)<30) replyToMessage(message);
+                }}
+                onTouchCancel={event => {
+                  event.currentTarget.style.translate = "";
+                  window.clearTimeout(gesture.current?.timer);
+                  gesture.current = null;
+                }}
+                className={`max-w-[85%] touch-pan-y rounded-2xl px-4 py-2.5 motion-safe:transition-[translate] motion-safe:duration-150 ${
                 own
                   ? "rounded-br-md bg-purple-600 text-white"
                   : "rounded-bl-md bg-gray-100 text-gray-900 dark:bg-neutral-800 dark:text-gray-100"
               }`}>
+                {message.forwarded && <p className="mb-1 text-xs opacity-75">Пересланное сообщение</p>}
                 {message.replyToId != null && (
                   <blockquote className="mb-2 truncate border-l-2 border-current pl-2 text-xs opacity-80">
-                    {quote ? messagePreview(quote) : "Сообщение удалено"}
+                    {quote ? <button type="button" className="block max-w-full truncate hover:underline" onClick={() => jumpTo(quote.id)}>{messagePreview(quote)}</button> : "Сообщение удалено"}
                   </blockquote>
                 )}
                 {message.text && <p className="whitespace-pre-wrap break-words text-sm">{message.text}</p>}
@@ -260,11 +402,7 @@ function Conversation({ username }: { username: string }) {
                   {message.fromUserId === currentUser.id && <span>{message.readAt ? "Прочитано" : "Отправлено"}</span>}
                   {(!blocked || own) && <button type="button" className="rounded px-1 text-base leading-none"
                     aria-label="Действия с сообщением" aria-haspopup="dialog" aria-expanded={actionId === message.id} aria-controls="message-actions"
-                    onClick={(event) => {
-                      messageAnchor.current = event.currentTarget.closest<HTMLElement>("[data-message-bubble]");
-                      setNow(Date.now());
-                      setActionId(message.id);
-                    }}>⋯</button>}
+                    onClick={event => openActions(message.id, event.currentTarget.closest("[data-message-bubble]"), Date.now())}>⋯</button>}
                 </div>
               </div>
             </div>
@@ -282,9 +420,17 @@ function Conversation({ username }: { username: string }) {
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             {!blocked && <>
-              <button type="button" onClick={() => {
-                setEditing(undefined); setReplyTo(actionMessage); closeActions(); composerRef.current?.focus();
-              }}>Ответить</button>
+              <button type="button" onClick={() => replyToMessage(actionMessage)}>Ответить</button>
+              <button type="button" onClick={async () => {
+                try { await navigator.clipboard.writeText(actionMessage.text); closeActions(); }
+                catch { setMenuError("Браузер не разрешил копирование."); }
+              }} disabled={!actionMessage.text}>Копировать</button>
+              <button type="button" onClick={() => setForwarding(!forwarding)}>Переслать</button>
+              <button type="button" onClick={async () => {
+                const message = pinned?.id === actionMessage.id ? null : actionMessage.id;
+                if (await action({ action: "pin", peer: recipient.id, message }))
+                  setChatStatus(previous => ({ typing: previous?.typing ?? false, pinnedId: message }));
+              }}>{pinned?.id === actionMessage.id ? "Открепить" : "Закрепить"}</button>
               {CHAT_REACTIONS.map((reaction) => (
                 <button className="grid size-9 place-items-center rounded-lg text-xl hover:bg-purple-500/15" key={reaction} type="button" aria-label={`Реакция ${reaction}`}
                   aria-pressed={actionMessage.reactions?.[currentUser.id] === reaction}
@@ -307,6 +453,16 @@ function Conversation({ username }: { username: string }) {
               }}>Удалить</button>
             </>}
           </div>
+          {forwarding && <form className="flex flex-wrap gap-2" onSubmit={event => {
+            event.preventDefault();
+            const target = Object.values(users).find(user => user.username === forwardPeer.trim().replace(/^@/, "").toLowerCase());
+            if (!target || target.id === currentUser.id) { setMenuError("Укажите логин получателя."); return; }
+            void action({ action: "forward", peer: target.id, message: actionMessage.id });
+          }}>
+            <input aria-label="Логин получателя" placeholder="@логин" className={inputClass} value={forwardPeer} onChange={event => setForwardPeer(event.target.value)} />
+            <button className="font-semibold">Отправить</button>
+          </form>}
+          {menuError && <p role="alert" className="text-sm text-red-600">{menuError}</p>}
           <button type="button" onClick={closeActions} className="text-sm font-semibold text-gray-600 hover:underline dark:text-gray-300">Закрыть</button>
         </div>}
       </dialog>
@@ -334,7 +490,7 @@ function Conversation({ username }: { username: string }) {
             <ul className="flex w-full flex-wrap gap-2 text-xs">
               {files.map((file, index) => (
                 <li key={index} className="flex min-w-0 items-center gap-2 rounded-full border px-3 py-1">
-                  <span className="truncate">{file.name}</span>
+                  {file.name.startsWith("Голосовое сообщение.") ? <VoicePreview file={file} /> : <span className="truncate">{file.name}</span>}
                   <button type="button" disabled={pending} aria-label={`Убрать ${file.name}`}
                     onClick={() => setFiles((previous) => previous.filter((_, at) => at !== index))}>×</button>
                 </li>
@@ -358,11 +514,23 @@ function Conversation({ username }: { username: string }) {
                 }} />
             </label>
           )}
+          {!editing && <VoiceMessage disabled={pending || files.length >= 5}
+            onFile={file => setFiles(previous => previous.length < 5 ? [...previous, file] : previous)}
+            onError={setFileError} />}
           <textarea
             ref={composerRef}
             aria-label={editing ? "Редактировать сообщение" : "Напишите сообщение"}
             value={editing ? editedText : text}
-            onChange={(event) => editing ? setEditedText(event.target.value) : setText(event.target.value)}
+            onChange={event => {
+              const value = event.target.value;
+              if (editing) { setEditedText(value); return; }
+              setText(value);
+              const now = Date.now();
+              if (!value || now-lastTyping.current > 2200) {
+                lastTyping.current = now;
+                void messenger("", { action: "typing", peer: recipient.id, active: !!value.trim() }).catch(() => {});
+              }
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();

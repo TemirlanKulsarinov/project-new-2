@@ -108,10 +108,10 @@ export async function socialSnapshot(actor: SocialActor): Promise<SocialSnapshot
         FROM visible p
       ), message_rows AS (
         SELECT m.id, m.sender_id + ${offset} AS "fromUserId", m.recipient_id + ${offset} AS "toUserId",
-          m.text, ${ms("m.created_at")} AS "createdAt", ${ms("m.edited_at")} AS "editedAt",
+          m.text, m.forwarded, ${ms("m.created_at")} AS "createdAt", ${ms("m.edited_at")} AS "editedAt",
           ${ms("m.read_at")} AS "readAt", m.reply_id AS "replyToId", m.reactions,
           COALESCE((SELECT jsonb_agg(jsonb_build_object(${mediaFields}, 'name', f.name) ORDER BY f.created_at, f.id)
-            FROM public.social_media f WHERE f.message_id=m.id AND f.ready), ${empty}) AS attachments
+            FROM public.social_media f WHERE f.ready AND (f.message_id=m.id OR EXISTS (SELECT 1 FROM public.forwarded_media x WHERE x.message_id=m.id AND x.media_id=f.id))), ${empty}) AS attachments
         FROM public.messages m WHERE m.sender_id=$1 OR m.recipient_id=$1
       ), prefs AS (
         SELECT disabled,muted_posts FROM public.notification_preferences WHERE account_id=$1

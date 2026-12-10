@@ -1,0 +1,110 @@
+"use client";
+
+import { useContext, useEffect, useState } from "react";
+import { useParams } from "next/navigation";
+import Link from "next/link";
+import { AppContext } from "@/context/AppContext";
+import BackBar from "@/components/BackBar";
+import TimeAgo from "@/components/TimeAgo";
+import { messenger } from "@/lib/messenger";
+import { cardClass, inputClass, primaryBtn } from "@/lib/ui";
+
+type Group = {
+  title: string; role: string;
+  members: { id: number; username: string; role: string }[];
+  messages: { id: number; senderId: number; text: string; createdAt: string }[];
+};
+const roles: Record<string, string> = { owner: "Владелец", admin: "Администратор", member: "Участник" };
+
+export default function GroupPage() {
+  const group = Number(useParams<{id:string}>().id);
+  const { currentUser, users, ready } = useContext(AppContext);
+  const [data, setData] = useState<Group>();
+  const [text, setText] = useState("");
+  const [peer, setPeer] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const query = `?group=${group}`;
+  useEffect(() => {
+    if (!ready) return;
+    const controller = new AbortController();
+    const load = () => {
+      if (!document.hidden) void messenger<Group>(query, undefined, controller.signal).then(setData).catch((cause) => {
+        if (!controller.signal.aborted) setError(cause.message);
+      });
+    };
+    load();
+    const timer = window.setInterval(load, 2000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [query, ready]);
+
+  const update = async (body: Record<string, unknown>) => {
+    if (busy) return false;
+    setBusy(true);
+    setError("");
+    try {
+      await messenger("", { ...body, group });
+      setData(await messenger<Group>(query));
+      return true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Действие недоступно.");
+      return false;
+    } finally { setBusy(false); }
+  };
+
+  const mentions = text.match(/(?:^|\s)@([a-z0-9_]*)$/i)?.[1];
+  return <div className={cardClass}>
+    <BackBar fallback="/messages" label="Сообщения" />
+    {error && <p role="alert" className="p-4 text-sm text-red-600">{error}</p>}
+    {data && <>
+      <header className="border-b border-gray-200 p-4 dark:border-neutral-800">
+        <h1 className="text-xl font-bold">{data.title}</h1>
+        <details className="mt-2 text-sm">
+          <summary className="cursor-pointer">Участники · {data.members.length}</summary>
+          <ul className="mt-2 space-y-2">{data.members.map(member => <li key={member.id} className="flex flex-wrap gap-2">
+            <Link href={`/u/${member.username}`} className="font-semibold hover:underline">@{member.username}</Link>
+            <span>{roles[member.role]}</span>
+            {data.role === "owner" && member.role !== "owner" && <button type="button" disabled={busy} className="underline"
+              onClick={() => void update({ action: "groupMember", peer: member.id, role: member.role === "member" ? "admin" : "member" })}>
+              {member.role === "member" ? "Назначить администратором" : "Снять полномочия"}
+            </button>}
+            {(data.role === "owner" && member.role !== "owner" || data.role === "admin" && member.role === "member") &&
+              <button type="button" disabled={busy} className="underline" onClick={() => void update({ action: "groupMember", peer: member.id, role: "remove" })}>Удалить из группы</button>}
+          </li>)}</ul>
+          {data.role !== "member" && <form className="mt-3 flex flex-wrap gap-2" onSubmit={async event => {
+            event.preventDefault();
+            const target = Object.values(users).find(user => user.username === peer.trim().replace(/^@/, "").toLowerCase());
+            if (!target) { setError("Пользователь не найден."); return; }
+            if (await update({ action: "groupMember", peer: target.id, role: "member" })) setPeer("");
+          }}>
+            <input className={inputClass} aria-label="Логин участника" placeholder="@логин" value={peer} onChange={event => setPeer(event.target.value)} />
+            <button className={primaryBtn} disabled={busy || !peer.trim()}>Добавить участника</button>
+          </form>}
+        </details>
+      </header>
+      <div className="max-h-[60vh] min-h-40 space-y-2 overflow-y-auto p-4">
+        {data.messages.map(message => {
+          const member = data.members.find(item => item.id === message.senderId);
+          const own = message.senderId === currentUser.id;
+          return <article key={message.id} className={`w-fit max-w-[90%] rounded-2xl p-3 text-sm ${own ? "ml-auto bg-purple-700 text-white" : "bg-gray-100 dark:bg-neutral-800"}`}>
+            <p className="mb-1 text-xs font-semibold">@{member?.username ?? users[message.senderId]?.username ?? "участник"}</p>
+            <p className="whitespace-pre-wrap break-words">{message.text.split(/(@[a-z0-9_]+)/gi).map((part,index) =>
+              part.startsWith("@") && data.members.some(item => item.username === part.slice(1).toLowerCase())
+                ? <Link key={index} className="font-semibold underline" href={`/u/${part.slice(1).toLowerCase()}`}>{part}</Link> : part)}</p>
+            <TimeAgo ts={Date.parse(message.createdAt)} className="mt-1 text-xs opacity-80" />
+          </article>;
+        })}
+      </div>
+      <form className="space-y-2 border-t border-gray-200 p-4 dark:border-neutral-800" onSubmit={async event => {
+        event.preventDefault();
+        if (text.trim() && await update({ action: "groupMessage", text })) setText("");
+      }}>
+        {mentions !== undefined && <div className="flex flex-wrap gap-2">{data.members.filter(member => member.username.startsWith(mentions.toLowerCase())).slice(0,5).map(member =>
+          <button type="button" key={member.id} className="rounded-full border px-2 py-1 text-sm" onClick={() => setText(text.replace(/@[a-z0-9_]*$/i, `@${member.username} `))}>@{member.username}</button>
+        )}</div>}
+        <textarea className={inputClass} aria-label="Сообщение группе" placeholder="Напишите сообщение…" value={text} maxLength={1000} onChange={event => setText(event.target.value)} />
+        <button className={primaryBtn} disabled={busy || !text.trim()}>Отправить</button>
+      </form>
+    </>}
+  </div>;
+}

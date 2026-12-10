@@ -14,6 +14,8 @@ export default function NotificationsBell() {
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, close, ref);
 
+  const groupMention = (n: AppNotification) => n.type === "mention" ? /^group:(\d+)$/.exec(n.detail ?? "")?.[1] : undefined;
+
   const describe = (n: AppNotification) => {
     const post = posts.find((p) => p.id === n.postId);
     const title = post ? `«${post.title}»` : "";
@@ -21,6 +23,7 @@ export default function NotificationsBell() {
     if (n.type === "reveal") return `Автор поста ${title} раскрыт.`;
     if (n.type === "moderation") return n.detail ?? "Модератор рассмотрел жалобу.";
     if (n.type === "message") return from ? `Новое сообщение от @${from}.` : "Новое сообщение.";
+    if (groupMention(n)) return `@${from ?? "участник"} упомянул вас в группе.`;
     if (n.type === "mention") return `@${from ?? "автор"} упомянул вас в комментарии ${title}.`;
     if (n.type === "comment") return `@${from ?? "кто-то"} оставил комментарий к вашему посту ${title}.`;
     const what = n.commentId ? "комментарий в посте" : "пост";
@@ -79,6 +82,8 @@ export default function NotificationsBell() {
                   onClick={() => {
                     markNotificationsRead(n.id);
                     if (n.type === "message" && n.fromUserId && users[n.fromUserId]) router.push(`/messages/${users[n.fromUserId].username}`);
+                    const group = groupMention(n);
+                    if (group) router.push(`/messages/group/${group}`);
                     if (n.postId !== null) router.push(`/post/${n.postId}${n.type === "report" ? "?review=1" : ""}`);
                     setOpen(false);
                   }}

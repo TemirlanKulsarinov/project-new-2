@@ -1,6 +1,8 @@
 "use client";
-import React, { useContext, useMemo, useState } from "react";
+import React, { useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { messenger } from "@/lib/messenger";
 import { AppContext, messagePreview, ChatMessage, User } from "@/context/AppContext";
 import Avatar from "@/components/Avatar";
 import TimeAgo from "@/components/TimeAgo";
@@ -15,6 +17,24 @@ interface Conversation {
 export default function MessagesPage() {
   const { ready, currentUser, users, messages, blockedUserIds, blockedByUserIds } = useContext(AppContext);
   const [query, setQuery] = useState("");
+  const router = useRouter();
+  const [groups, setGroups] = useState<{id:number;title:string}[]>([]);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [members, setMembers] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!ready) return;
+    const controller = new AbortController();
+    const load = () => {
+      if (!document.hidden) void messenger<{id:number;title:string}[]>("", undefined, controller.signal).then(setGroups).catch(() => {});
+    };
+    load();
+    const timer = window.setInterval(load, 4500);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [ready, currentUser.id]);
   const conversations = useMemo(() => {
     const latestByUser = new Map<number, ChatMessage>();
     const unreadByUser = new Map<number,number>();
@@ -46,11 +66,37 @@ export default function MessagesPage() {
       <div className="border-b border-gray-200 px-5 py-4 dark:border-neutral-800">
         <h1 className="text-2xl font-black text-black dark:text-white">Сообщения</h1>
         <p className="mt-1 text-sm text-gray-500 dark:text-neutral-400">Личные переписки с другими пользователями.</p>
-        {conversations.length > 0 && (
+        <button type="button" className="mt-2 text-sm font-semibold text-purple-700 dark:text-purple-300" aria-expanded={createOpen}
+          onClick={() => setCreateOpen(!createOpen)}>Создать группу</button>
+        {createOpen && <form className="surface-enter mt-3 grid gap-2" onSubmit={async event => {
+          event.preventDefault();
+          if (busy) return;
+          setError("");
+          const handles = members.split(/[\s,]+/).filter(Boolean).map(handle => handle.replace(/^@/, "").toLowerCase());
+          const ids = handles.map(handle => Object.values(users).find(user => user.username === handle)?.id);
+          if (!ids.length || ids.some(id => !id || id === currentUser.id)) { setError("Проверьте логины участников."); return; }
+          setBusy(true);
+          try {
+            const group = await messenger<{id:number}>("", { action: "createGroup", title: name, members: ids });
+            router.push(`/messages/group/${group.id}`);
+          } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось создать группу."); }
+          finally { setBusy(false); }
+        }}>
+          <input className={inputClass} aria-label="Название группы" placeholder="Название группы" required maxLength={60} value={name} onChange={event => setName(event.target.value)} />
+          <input className={inputClass} aria-label="Логины участников" placeholder="@логины через запятую" required value={members} onChange={event => setMembers(event.target.value)} />
+          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+          <button disabled={busy} className="w-fit rounded-full bg-purple-700 px-4 py-2 text-sm font-bold text-white">Создать</button>
+        </form>}
+        {(conversations.length > 0 || groups.length > 0) && (
           <input type="search" aria-label="Поиск чатов" placeholder="Поиск чатов по имени или @логину"
             className={`${inputClass} mt-3 text-sm`} value={query} onChange={(event) => setQuery(event.target.value)} />
         )}
       </div>
+      {ready && groups.filter(group => group.title.toLowerCase().includes(needle)).map(group => <Link key={group.id}
+        href={`/messages/group/${group.id}`} className="block border-b border-gray-100 px-5 py-4 transition hover:bg-gray-50 dark:border-neutral-800 dark:hover:bg-neutral-900">
+        <span className="block font-bold">{group.title}</span>
+        <span className="text-sm text-gray-500">Группа</span>
+      </Link>)}
       {!ready ? (
         <div className="py-12 text-center text-sm text-gray-500 dark:text-neutral-400">Загружаем сообщения…</div>
       ) : visible.length ? (
@@ -77,7 +123,7 @@ export default function MessagesPage() {
             </Link>
           );
         })
-      ) : needle ? (
+      ) : groups.some(group => group.title.toLowerCase().includes(needle)) ? null : needle ? (
         <p role="status" className="p-8 text-center text-sm text-gray-500">Чаты не найдены.</p>
       ) : (
         <div className="px-5 py-14 text-center">
