@@ -77,7 +77,11 @@ export default function Header() {
   );
 
   return (
-    <header className="glass-header" data-feed-hidden={pathname === "/" && feedHeaderHidden && !open}>
+    <header
+      className="glass-header"
+      style={onAccountForm ? { position: "static" } : undefined}
+      data-feed-hidden={pathname === "/" && feedHeaderHidden && !open}
+    >
       <div className="glass-header-panel">
         {/* Логотип в левом углу */}
         <a
