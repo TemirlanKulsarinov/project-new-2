@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useRef, useState, type FormEvent } from "react";
 import { AppContext } from "@/context/AppContext";
-import { cardClass, inputClass, labelClass, primaryBtn } from "@/lib/ui";
+import { cardClass, ghostBtn, inputClass, labelClass, primaryBtn } from "@/lib/ui";
 
 export default function AccountForm({ registering = false }: { registering?: boolean }) {
   const router = useRouter();
@@ -12,6 +12,7 @@ export default function AccountForm({ registering = false }: { registering?: boo
   const card = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -80,11 +81,21 @@ export default function AccountForm({ registering = false }: { registering?: boo
         <label className={labelClass}>{registering ? "Email" : "Email или @логин"}
           <input className={inputClass} name={registering ? "email" : "identifier"} type={registering ? "email" : "text"} autoComplete={registering ? "email" : "username"} required maxLength={254} />
         </label>
-        <label className={labelClass}>Пароль
-          <input className={inputClass} name="password" type="password" required minLength={8} maxLength={128}
-            autoComplete={registering ? "new-password" : "current-password"} />
+        <div>
+          <label className={labelClass} htmlFor="account-password">Пароль</label>
+          <div className="relative">
+            <input id="account-password" className={`${inputClass} pr-24`} name="password"
+              type={!registering && showPassword ? "text" : "password"} required minLength={8} maxLength={128}
+              autoComplete={registering ? "new-password" : "current-password"} />
+            {!registering && (
+              <button type="button" className={`${ghostBtn} absolute right-1 top-1/2 -translate-y-1/2`}
+                aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>
+                {showPassword ? "Скрыть" : "Показать"}
+              </button>
+            )}
+          </div>
           {registering && <span className="text-xs text-gray-500">От 8 символов</span>}
-        </label>
+        </div>
         {registering && (
           <label className={labelClass}>Повторите пароль
             <input className={inputClass} name="confirmPassword" type="password" required minLength={8} maxLength={128} autoComplete="new-password" />
