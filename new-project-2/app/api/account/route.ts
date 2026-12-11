@@ -2,10 +2,11 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { cleanupDeletedAccountMedia, permanentlyDeleteAccount } from "@/lib/server/accountDeletion";
 import { SocialError } from "@/lib/server/social";
 import { originAllowed } from "@/lib/server/requests";
+import { browserSession, keepPrevious, sessionReply } from "@/lib/server/accountSession";
+import { googleConfig, googleCookie, googleRegistration, setGoogleCookie } from "@/lib/server/googleAccounts";
 import {
-  accountPayload, allowAttempt, database, digest, endSessions, getAccountId,
-  hashPassword, MAX_SAVED_SESSIONS, profileIdOffset, passwordMatches, SAVED_SESSIONS_COOKIE,
-  savedSessions, SESSION_COOKIE, SESSION_SECONDS, startSession,
+  accountPayload, allowAttempt, database, digest, endSessions,
+  hashPassword, MAX_SAVED_SESSIONS, profileIdOffset, passwordMatches, startSession,
 } from "@/lib/server/accounts";
 
 
@@ -14,36 +15,6 @@ function reply(data: unknown, status = 200) {
 }
 
 const guest = { user: null, profiles: [], savedAccounts: [] };
-type SavedSessions = Awaited<ReturnType<typeof savedSessions>>;
-
-async function browserSession(request: NextRequest) {
-  const token = request.cookies.get(SESSION_COOKIE)?.value;
-  const id = await getAccountId(token);
-  const backups = request.cookies.get(SAVED_SESSIONS_COOKIE)?.value;
-  const saved = id === undefined ? [] : await savedSessions(backups, id);
-  return { id, token, saved };
-}
-
-function sessionReply(request: NextRequest, response: NextResponse, token: string, saved: SavedSessions) {
-  const options = {
-    httpOnly: true, secure: request.nextUrl.protocol === "https:", sameSite: "lax" as const,
-    path: "/", maxAge: SESSION_SECONDS,
-  };
-  response.cookies.set(SESSION_COOKIE, token, { ...options, maxAge: token ? SESSION_SECONDS : 0 });
-  const backups = saved.map((entry) => entry.token).join(".");
-  response.cookies.set(SAVED_SESSIONS_COOKIE, backups, { ...options, maxAge: backups ? SESSION_SECONDS : 0 });
-  return response;
-}
-
-async function keepPrevious(session: Awaited<ReturnType<typeof browserSession>>, nextId: number) {
-  const { id, token, saved } = session;
-  const remaining = saved.filter((entry) => entry.id !== nextId);
-  if (id === undefined || id === nextId || !token) return remaining;
-  // Сохраняем прежнюю сессию с её исходным сроком действия.
-  return savedSessions([token, ...remaining.map((entry) => entry.token)].join("."), nextId);
-}
-
-
 async function fields(request: NextRequest) {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return null;
   const text = await request.text();
@@ -115,15 +86,21 @@ export async function POST(request: NextRequest) {
     return sessionReply(request, reply(await accountPayload(target.id, saved)), target.token, saved);
   }
   if (!body || (body.action !== "register" && body.action !== "login")) return reply({ error: "Проверьте данные формы." }, 400);
+  const registering = body.action === "register";
+  const google = registering ? googleConfig() : null;
+  const registration = google
+    ? await googleRegistration(request.cookies.get(googleCookie(google, "registration"))?.value)
+    : null;
+  if (registering && !registration) {
+    return reply({ error: "Подтвердите почту через Google, чтобы создать аккаунт." }, 403);
+  }
   const email = value(body, "email").trim().toLowerCase();
   const identifier = value(body, "identifier").trim().toLowerCase() || email;
   const usernameLogin = identifier.replace(/^@/, "");
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const usernamePattern = /^[a-z0-9_.]{3,20}$/;
-  const byUsername = body.action === "login" && usernamePattern.test(usernameLogin);
-  const validIdentifier = body.action === "register"
-    ? email.length <= 254 && emailPattern.test(email)
-    : byUsername || (identifier.length <= 254 && emailPattern.test(identifier));
+  const byUsername = !registering && usernamePattern.test(usernameLogin);
+  const validIdentifier = registering || byUsername || (identifier.length <= 254 && emailPattern.test(identifier));
   const password = value(body, "password");
   if (!validIdentifier || password.length < 8 || password.length > 128) {
     return reply({ error: "Проверьте данные входа и длину пароля (от 8 до 128 символов)." }, 400);
@@ -131,7 +108,7 @@ export async function POST(request: NextRequest) {
 
   const username = value(body, "username").trim().toLowerCase();
   const profile = profileFields(body);
-  if (body.action === "register" && (!profile || !usernamePattern.test(username))) {
+  if (registering && (!profile || !usernamePattern.test(username))) {
     return reply({ error: "Укажите имя, фамилию и логин из 3–20 символов: латиница, цифры, точка или подчёркивание." }, 400);
   }
   if (!await allowAttempt("auth:total", 300)) {
@@ -140,17 +117,27 @@ export async function POST(request: NextRequest) {
 
   const session = await browserSession(request);
   const maxAccountsError = "В этом браузере уже сохранено 12 аккаунтов. Выйдите из одного аккаунта, чтобы освободить место.";
-  if (body.action === "register" && session.saved.length >= MAX_SAVED_SESSIONS) return reply({ error: maxAccountsError }, 409);
+  if (registering && session.saved.length >= MAX_SAVED_SESSIONS) return reply({ error: maxAccountsError }, 409);
 
   const db = database();
   let id: number;
-  if (body.action === "register" && profile) {
-    if (!await allowAttempt(`auth:${digest(email)}`, 10)) return reply({ error: "Слишком много попыток. Повторите через 15 минут." }, 429);
+  if (registration && profile) {
+    if (!await allowAttempt(`auth:${digest(registration.email)}`, 10)) return reply({ error: "Слишком много попыток. Повторите через 15 минут." }, 429);
     const hash = await hashPassword(password);
     const result = await db.query(`
-      INSERT INTO public.accounts (email, username, first_name, last_name, bio, password_hash)
-      VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING id
-    `, [email, username, profile.firstName, profile.lastName, profile.bio, hash]);
+      WITH proof AS (
+        SELECT email, google_sub FROM public.google_registrations
+        WHERE token_hash = $1 AND expires_at > now()
+        FOR UPDATE
+      ), created AS (
+        INSERT INTO public.accounts (email, google_sub, username, first_name, last_name, bio, password_hash)
+        SELECT email, google_sub, $2, $3, $4, $5, $6 FROM proof
+        ON CONFLICT DO NOTHING RETURNING id
+      ), consumed AS (
+        DELETE FROM public.google_registrations WHERE token_hash = $1 AND EXISTS (SELECT 1 FROM created)
+      )
+      SELECT id FROM created
+    `, [registration.tokenHash, username, profile.firstName, profile.lastName, profile.bio, hash]);
     const inserted = result.rows[0];
     if (!inserted) return reply({ error: "Email или имя пользователя уже используется." }, 409);
     id = Number(inserted.id);
@@ -172,8 +159,9 @@ export async function POST(request: NextRequest) {
   if (session.id !== id && !priorSaved && session.saved.length >= MAX_SAVED_SESSIONS) return reply({ error: maxAccountsError }, 409);
   const saved = await keepPrevious(session, id);
   const token = await startSession(id, session.id === id ? session.token : priorSaved?.token);
-  const response = reply(await accountPayload(id, saved), body.action === "register" ? 201 : 200);
-  return sessionReply(request, response, token, saved);
+  const response = reply(await accountPayload(id, saved), registering ? 201 : 200);
+  if (google) setGoogleCookie(response, google, "registration", "");
+  return sessionReply(request, response, token, saved, google?.secure);
 }
 
 export async function PATCH(request: NextRequest) {

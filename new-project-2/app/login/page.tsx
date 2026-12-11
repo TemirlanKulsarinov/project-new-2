@@ -1,5 +1,5 @@
-import AccountForm from "@/components/AccountForm";
+import AuthPage, { type AuthPageParams } from "@/components/AuthPage";
 
-export default function LoginPage() {
-  return <AccountForm />;
+export default function LoginPage({ searchParams }: { searchParams: AuthPageParams }) {
+  return <AuthPage searchParams={searchParams} />;
 }

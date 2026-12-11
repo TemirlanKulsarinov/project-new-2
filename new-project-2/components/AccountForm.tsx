@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useRef, useState, type FormEvent } from "react";
+import { GoogleSignIn, GoogleStatus } from "@/components/GoogleSignIn";
 import { AppContext } from "@/context/AppContext";
 import { cardClass, ghostBtn, inputClass, labelClass, primaryBtn } from "@/lib/ui";
 
@@ -47,7 +48,9 @@ function getPasswordStrength(password: string): PasswordStrength | null {
   };
 }
 
-export default function AccountForm({ registering = false }: { registering?: boolean }) {
+export default function AccountForm({ registering, email, googleEnabled, googleStatus, next }: {
+  registering: boolean; email?: string; googleEnabled: boolean; googleStatus?: string; next: string;
+}) {
   const router = useRouter();
   const { acceptAccount } = useContext(AppContext);
   const card = useRef<HTMLDivElement>(null);
@@ -69,13 +72,8 @@ export default function AccountForm({ registering = false }: { registering?: boo
     setPending(true);
     setError("");
     try {
-      const next = new URLSearchParams(window.location.search).get("next");
-      const destination = next && next.startsWith("/") && !next.startsWith("//")
-        ? new URL(next, window.location.origin) : new URL("/", window.location.origin);
-      const href = destination.origin === window.location.origin
-        ? destination.pathname + destination.search + destination.hash : "/";
       const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-      router.prefetch(href);
+      router.prefetch(next);
       const response = await fetch("/api/account", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -96,7 +94,7 @@ export default function AccountForm({ registering = false }: { registering?: boo
         await animation.finished.catch(() => {});
       }
       acceptAccount(account);
-      router.replace(href);
+      router.replace(next);
     } catch {
       setError("Сервер недоступен. Попробуйте ещё раз.");
       setPending(false);
@@ -105,81 +103,97 @@ export default function AccountForm({ registering = false }: { registering?: boo
 
   return (
     <div ref={card} className={cardClass}>
-      <form onSubmit={submit} className="mx-auto flex max-w-md flex-col gap-4 p-6">
+      <div className="mx-auto flex max-w-md flex-col gap-4 p-6">
         <h1 className="text-2xl font-black">{registering ? "Создать аккаунт" : "Войти в SecretSpace"}</h1>
-        {registering && (
-          <>
-            <label className={labelClass}>Имя пользователя
-              <input className={inputClass} name="username" autoComplete="username" required minLength={3}
-                maxLength={20} pattern="[a-zA-Z0-9_.]{3,20}" />
-            </label>
-            <label className={labelClass}>Имя
-              <input className={inputClass} name="firstName" autoComplete="given-name" required maxLength={30} />
-            </label>
-            <label className={labelClass}>Фамилия
-              <input className={inputClass} name="lastName" autoComplete="family-name" required maxLength={30} />
-            </label>
-          </>
-        )}
-        <label className={labelClass}>{registering ? "Email" : "Email или @логин"}
-          <input className={inputClass} name={registering ? "email" : "identifier"} type={registering ? "email" : "text"} autoComplete={registering ? "email" : "username"} required maxLength={254} />
-        </label>
-        <div>
-          <label className={labelClass} htmlFor="account-password">Пароль</label>
-          <div className="relative">
-            <input id="account-password" className={`${inputClass} pr-24`} name="password"
-              type={!registering && showPassword ? "text" : "password"} required minLength={8} maxLength={128}
-              autoComplete={registering ? "new-password" : "current-password"}
-              onChange={(event) => {
-                if (registering) setPassword(event.currentTarget.value);
-              }} />
-            {!registering && (
-              <button type="button" className={`${ghostBtn} absolute right-1 top-1/2 -translate-y-1/2`}
-                aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>
-                {showPassword ? "Скрыть" : "Показать"}
-              </button>
+        <GoogleStatus status={googleStatus} />
+        {registering && !email && <p className="text-sm text-gray-600 dark:text-neutral-300">
+          {googleEnabled ? "Подтвердите адрес Gmail или Google Workspace, чтобы создать профиль."
+            : "Регистрация будет доступна после подключения Google."}
+        </p>}
+        {googleEnabled && <GoogleSignIn mode={registering ? "register" : "login"} next={next} alternate={Boolean(email)} />}
+        {(!registering || email) && (
+          <form onSubmit={submit} className="flex flex-col gap-4">
+            {registering && (
+              <>
+                <label className={labelClass}>Имя пользователя
+                  <input className={inputClass} name="username" autoComplete="username" required minLength={3}
+                    maxLength={20} pattern="[a-zA-Z0-9_.]{3,20}" />
+                </label>
+                <label className={labelClass}>Имя
+                  <input className={inputClass} name="firstName" autoComplete="given-name" required maxLength={30} />
+                </label>
+                <label className={labelClass}>Фамилия
+                  <input className={inputClass} name="lastName" autoComplete="family-name" required maxLength={30} />
+                </label>
+              </>
             )}
-          </div>
-          {registering && (
-            <div className="mt-2 space-y-2">
-              {passwordStrength && (
-                <>
-                  <div
-                    role="meter"
-                    aria-label="Надёжность пароля"
-                    aria-valuemin={1}
-                    aria-valuemax={3}
-                    aria-valuenow={passwordStrength.level}
-                    aria-valuetext={passwordStrength.label}
-                    className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-neutral-700"
-                  >
-                    <div
-                      className={`h-full rounded-full transition-all duration-200 ${passwordStrength.barClass}`}
-                      style={{ width: `${(passwordStrength.level / 3) * 100}%` }}
-                    />
-                  </div>
-                  <p className={`text-xs font-semibold ${passwordStrength.textClass}`}>
-                    Надёжность пароля: {passwordStrength.label}
-                  </p>
-                </>
+            {registering ? (
+              <label className={labelClass}>Подтверждённая почта
+                <input className={inputClass} type="email" value={email} readOnly />
+              </label>
+            ) : (
+              <label className={labelClass}>Email или @логин
+                <input className={inputClass} name="identifier" autoComplete="username" required maxLength={254} />
+              </label>
+            )}
+            <div>
+              <label className={labelClass} htmlFor="account-password">Пароль</label>
+              <div className="relative">
+                <input id="account-password" className={`${inputClass} pr-24`} name="password"
+                  type={!registering && showPassword ? "text" : "password"} required minLength={8} maxLength={128}
+                  autoComplete={registering ? "new-password" : "current-password"}
+                  onChange={(event) => {
+                    if (registering) setPassword(event.currentTarget.value);
+                  }} />
+                {!registering && (
+                  <button type="button" className={`${ghostBtn} absolute right-1 top-1/2 -translate-y-1/2`}
+                    aria-pressed={showPassword} onClick={() => setShowPassword((visible) => !visible)}>
+                    {showPassword ? "Скрыть" : "Показать"}
+                  </button>
+                )}
+              </div>
+              {registering && (
+                <div className="mt-2 space-y-2">
+                  {passwordStrength && (
+                    <>
+                      <div
+                        role="meter"
+                        aria-label="Надёжность пароля"
+                        aria-valuemin={1}
+                        aria-valuemax={3}
+                        aria-valuenow={passwordStrength.level}
+                        aria-valuetext={passwordStrength.label}
+                        className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-neutral-700"
+                      >
+                        <div
+                          className={`h-full rounded-full transition-all duration-200 ${passwordStrength.barClass}`}
+                          style={{ width: `${(passwordStrength.level / 3) * 100}%` }}
+                        />
+                      </div>
+                      <p className={`text-xs font-semibold ${passwordStrength.textClass}`}>
+                        Надёжность пароля: {passwordStrength.label}
+                      </p>
+                    </>
+                  )}
+                  <p className="text-xs text-gray-500 dark:text-neutral-400">От 8 символов</p>
+                </div>
               )}
-              <p className="text-xs text-gray-500 dark:text-neutral-400">От 8 символов</p>
             </div>
-          )}
-        </div>
-        {registering && (
-          <label className={labelClass}>Повторите пароль
-            <input className={inputClass} name="confirmPassword" type="password" required minLength={8} maxLength={128} autoComplete="new-password" />
-          </label>
+            {registering && (
+              <label className={labelClass}>Повторите пароль
+                <input className={inputClass} name="confirmPassword" type="password" required minLength={8} maxLength={128} autoComplete="new-password" />
+              </label>
+            )}
+            {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+            <button type="submit" className={primaryBtn} disabled={pending}>
+              {pending ? "Подождите…" : registering ? "Зарегистрироваться" : "Войти"}
+            </button>
+          </form>
         )}
-        {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-        <button type="submit" className={primaryBtn} disabled={pending}>
-          {pending ? "Подождите…" : registering ? "Зарегистрироваться" : "Войти"}
-        </button>
-        <Link href={registering ? "/login" : "/register"} className="text-sm font-semibold underline">
+        <Link href={{ pathname: registering ? "/login" : "/register", query: next === "/" ? undefined : { next } }} className="text-sm font-semibold underline">
           {registering ? "Уже есть аккаунт? Войти" : "Создать аккаунт"}
         </Link>
-      </form>
+      </div>
     </div>
   );
 }
