@@ -67,18 +67,20 @@ export async function getAccountId(token: string | undefined) {
   return result.rows.length ? Number(result.rows[0].account_id) : undefined;
 }
 
-export async function startSession(accountId: number, oldToken?: string) {
+export async function startSession(accountId: number, oldToken?: string, verifiedPasswordHash?: string) {
   const db = database();
   const token = randomBytes(32).toString("hex");
   const now = Date.now();
-  await db.query(
-    `WITH expired_sessions AS (
-       DELETE FROM public.sessions WHERE expires_at <= $1 OR token_hash = $2
+  const inserted = await db.query(
+    `WITH verified AS (
+       SELECT id FROM public.accounts WHERE id=$4 AND ($6::text IS NULL OR password_hash=$6) FOR UPDATE
+     ), expired_sessions AS (
+       DELETE FROM public.sessions WHERE expires_at <= $1 OR (token_hash = $2 AND EXISTS (SELECT 1 FROM verified))
      )
-     INSERT INTO public.sessions (token_hash, account_id, expires_at) VALUES ($3, $4, $5)`,
-    [now, oldToken ? digest(oldToken) : null, digest(token), accountId, now + SESSION_SECONDS * 1000],
+     INSERT INTO public.sessions (token_hash, account_id, expires_at) SELECT $3,id,$5 FROM verified`,
+    [now, oldToken ? digest(oldToken) : null, digest(token), accountId, now + SESSION_SECONDS * 1000, verifiedPasswordHash ?? null],
   );
-  return token;
+  return inserted.rowCount ? token : undefined;
 }
 
 export async function endSessions(tokens: string[]) {

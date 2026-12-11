@@ -190,6 +190,7 @@ export default function AccountForm({ registering, email, googleEnabled, googleS
             </button>
           </form>
         )}
+        {!registering && googleEnabled && <Link href="/recover" className="text-sm font-semibold underline">Забыли пароль?</Link>}
         <Link href={{ pathname: registering ? "/login" : "/register", query: next === "/" ? undefined : { next } }} className="text-sm font-semibold underline">
           {registering ? "Уже есть аккаунт? Войти" : "Создать аккаунт"}
         </Link>

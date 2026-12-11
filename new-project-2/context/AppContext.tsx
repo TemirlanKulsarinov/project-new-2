@@ -156,6 +156,8 @@ interface AppContextType {
   hiddenPosts: number[];
   downrankedTags: string[];
   reportSnapshots: SocialSnapshot["reportSnapshots"];
+  moderationCases: SocialSnapshot["moderationCases"];
+  updateModerationCase: (kind:string,targetId:number,fields:{assigneeId?:number|null;urgent?:boolean})=>Promise<boolean>;
   setPostHidden: (postId: number, enabled: boolean) => Promise<boolean>;
   setTagDownranked: (tag: string, enabled: boolean) => Promise<boolean>;
   voteOnPoll: (postId: number, choice: number) => void;
@@ -238,7 +240,7 @@ export const DRAFT_KEY = "secretspace-draft";
 export const INTRO_KEY = "secretspace-intro";
 
 const emptySocial: SocialSnapshot = {
-  posts: [], hiddenPosts: [], downrankedTags: [], reportSnapshots: [], preferences: { disabled: [], mutedPosts: [] }, restrictions: [], directory: [], messages: [], notifications: [], accountReports: [], watching: [], bookmarks: [],
+  posts: [], hiddenPosts: [], downrankedTags: [], reportSnapshots: [], moderationCases: [], preferences: { disabled: [], mutedPosts: [] }, restrictions: [], directory: [], messages: [], notifications: [], accountReports: [], watching: [], bookmarks: [],
   following: [], followerCounts: {}, followingCounts: {}, blocked: [], blockedBy: [], tags: [], profiles: {}, moderationLog: [],
 };
 
@@ -380,13 +382,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (authStatus !== "signed-in" || !ready) return;
     const poll = () => { if (!document.hidden && !pendingMutations.current) void refreshSocial(); };
     const initial = window.setTimeout(() => void refreshSocial(), 0);
-    const timer = window.setInterval(poll, 4500);
+    const events = new EventSource("/api/messenger/events");
+    let connected = false;
+    let delayed = 0;
+    let lastPoll = 0;
+    events.addEventListener("ready", () => { connected = true; poll(); });
+    events.onerror = () => { connected = false; };
+    events.onmessage = (message) => {
+      const detail = JSON.parse(message.data) as {peer?:number;group?:number};
+      window.dispatchEvent(new CustomEvent("secretspace-chat", {detail}));
+      if (!detail.peer || delayed) return;
+      delayed = window.setTimeout(() => { delayed = 0; poll(); },100);
+    };
+    const timer = window.setInterval(() => {
+      if (!connected || Date.now()-lastPoll>=12000) {
+        lastPoll=Date.now();
+        poll();
+      }
+    }, 4500);
     window.addEventListener("focus", poll);
+    window.addEventListener("online", poll);
     return () => {
       invalidateSync();
       window.clearTimeout(initial);
+      events.close();
+      window.clearTimeout(delayed);
       window.clearInterval(timer);
       window.removeEventListener("focus", poll);
+      window.removeEventListener("online", poll);
     };
   }, [authStatus, currentUserId, invalidateSync, ready, refreshSocial]);
 
@@ -554,7 +577,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setNotificationKind: (kind, enabled) => void mutate("notificationKind",{kind,enabled}),
     mutePost: (postId, enabled) => void mutate("mutePost",{postId,enabled}),
     restrictAccount: async (userId, kind, reason, hours) => !!await mutate("restrict",{userId,kind,reason,hours},"Мера применена"),
-    hiddenPosts: social.hiddenPosts, downrankedTags: social.downrankedTags, reportSnapshots: social.reportSnapshots,
+    hiddenPosts: social.hiddenPosts, downrankedTags: social.downrankedTags, reportSnapshots: social.reportSnapshots, moderationCases: social.moderationCases,
+    updateModerationCase: async (kind,targetId,fields) => !!await mutate("updateModerationCase",{kind,targetId,...fields}),
     setPostHidden: async (postId,enabled)=>!!await mutate("hidePost",{postId,enabled}),
     setTagDownranked: async (tag,enabled)=>!!await mutate("downrankTag",{tag,enabled}),
     voteOnPoll: (postId,choice)=>void mutate("votePoll",{postId,choice}),

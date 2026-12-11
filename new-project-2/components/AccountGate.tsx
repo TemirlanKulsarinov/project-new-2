@@ -10,7 +10,7 @@ import { cardClass } from "@/lib/ui";
 export default function AccountGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { ready, authStatus, socialStatus, socialError, enteringAfterAuth, finishAccountTransition } = useContext(AppContext);
-  const isAccountForm = pathname === "/login" || pathname === "/register";
+  const isAccountForm = pathname === "/login" || pathname === "/register" || pathname === "/recover";
   const destination = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -28,7 +28,7 @@ export default function AccountGate({ children }: { children: ReactNode }) {
     return () => animation.cancel();
   }, [authStatus, enteringAfterAuth, finishAccountTransition, isAccountForm, ready, socialStatus]);
 
-  if (isAccountForm || pathname === "/appeals" && authStatus === "signed-in") return children;
+  if (isAccountForm || (pathname === "/appeals" || pathname === "/reports") && authStatus === "signed-in") return children;
   if (authStatus === "signed-in" && ready && socialStatus === "ready") return <div ref={destination}>{children}</div>;
   if (authStatus === "loading" || (authStatus === "signed-in" && (!ready || socialStatus === "loading"))) {
     return <div role="status" className={`${cardClass} p-6`}>Загрузка аккаунта…</div>;

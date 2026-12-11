@@ -25,7 +25,7 @@ export default function Header() {
   const hydrated = useSyncExternalStore(subscribeHydration, clientSnapshot, serverSnapshot);
   const theme = hydrated ? currentTheme : "light";
   const pathname = usePathname();
-  const onAccountForm = pathname === "/login" || pathname === "/register";
+  const onAccountForm = pathname === "/login" || pathname === "/register" || pathname === "/recover";
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);

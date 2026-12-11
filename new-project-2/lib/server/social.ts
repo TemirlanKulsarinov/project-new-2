@@ -131,6 +131,8 @@ export async function socialSnapshot(actor: SocialActor): Promise<SocialSnapshot
         FROM public.moderation_log WHERE $2 ORDER BY id DESC LIMIT 50
       )
       SELECT
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('kind',kind,'targetId',target_id + CASE WHEN kind='account' THEN ${offset} ELSE 0 END,
+          'assigneeId',assignee_id + ${offset},'urgent',urgent)) FROM public.moderation_cases WHERE $2), ${empty}) AS "moderationCases",
         ARRAY(SELECT post_id FROM public.hidden_feed_posts WHERE account_id=$1) AS "hiddenPosts",
         ARRAY(SELECT tag FROM public.deprioritized_tags WHERE account_id=$1) AS "downrankedTags",
         COALESCE((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id DESC) FROM (

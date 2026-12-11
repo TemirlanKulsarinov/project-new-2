@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { browserSession, keepPrevious, sessionReply } from "@/lib/server/accountSession";
 import { database, digest, MAX_SAVED_SESSIONS, startSession } from "@/lib/server/accounts";
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
   // Invalid state must not cancel an OAuth flow that is already in progress in this browser.
   if (!flow || params.get("state") !== flow.state) return googleRedirect(config, "/login", "expired");
 
-  const fallback = flow.mode === "link" ? "/settings" : flow.mode === "register" ? "/register" : "/login";
+  const fallback = flow.mode === "recover" ? "/recover" : flow.mode === "link" ? "/settings" : flow.mode === "register" ? "/register" : "/login";
   const finish = (path: string, status?: string, next?: string) => {
     const response = googleRedirect(config, path, status, next);
     setGoogleCookie(response, config, "flow", "");
@@ -28,6 +29,18 @@ export async function GET(request: NextRequest) {
     if (!identity) return finish(fallback, "email", flow.next);
 
     const db = database();
+    if (flow.mode === "recover") {
+      const token = randomBytes(32).toString("hex");
+      const result = await db.query(`
+        WITH expired AS (DELETE FROM public.account_recovery WHERE expires_at<=now())
+        INSERT INTO public.account_recovery(token_hash,account_id,expires_at)
+        SELECT $1,id,now()+interval '10 minutes' FROM public.accounts WHERE google_sub=$2
+      `,[digest(token),identity.sub]);
+      if (!result.rowCount) return finish("/recover","recovery-unavailable");
+      const response = finish("/recover","verified");
+      setGoogleCookie(response,config,"recovery",token);
+      return response;
+    }
     const session = await browserSession(request);
     if (flow.mode === "link") {
       const { id, token } = session;
@@ -57,7 +70,7 @@ export async function GET(request: NextRequest) {
     }
     const saved = await keepPrevious(session, account.id);
     const token = await startSession(account.id, session.id === account.id ? session.token : prior?.token);
-    return sessionReply(request, finish(flow.next), token, saved, config.secure);
+    return token ? sessionReply(request, finish(flow.next), token, saved, config.secure) : finish(fallback,"failed");
   } catch (error) {
     // OAuth HTTP errors can include request credentials and tokens in their metadata.
     const conflict = flow.mode === "link" && (error as { code?: string } | null)?.code === "23505";

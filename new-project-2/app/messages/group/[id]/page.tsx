@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { AppContext } from "@/context/AppContext";
@@ -24,6 +24,10 @@ export default function GroupPage() {
   const { currentUser, users, ready } = useContext(AppContext);
   const [data, setData] = useState<Group>();
   const [replyTo,setReplyTo] = useState<Group["messages"][number]>();
+  const sendKey = useRef<string>(undefined);
+  const history = useRef<HTMLDivElement>(null);
+  const historyKey = useRef("");
+  const nearBottom = useRef(true);
   const [text, setText] = useState("");
   const [peer, setPeer] = useState("");
   const [error, setError] = useState("");
@@ -31,17 +35,44 @@ export default function GroupPage() {
   const query = `?group=${group}${anchor ? `&anchor=${anchor}` : ""}`;
   useScrollToMessage(anchor,!!data?.messages.some(message => message.id === anchor));
   const draftKey = `secretspace-group-draft:${currentUser.id}:${group}`;
+  const scrollKey = `${draftKey}:scroll`;
+  useLayoutEffect(()=>{
+    const element = history.current;
+    if (anchor || !element) return;
+    if (historyKey.current !== scrollKey) {
+      historyKey.current = scrollKey;
+      nearBottom.current = true;
+      try {
+        const saved = sessionStorage.getItem(scrollKey);
+        if (saved !== null && Number.isFinite(Number(saved))) {
+          element.scrollTop=Number(saved);
+          nearBottom.current=element.scrollHeight-element.clientHeight-element.scrollTop<80;
+          return;
+        }
+      } catch {}
+    }
+    if (nearBottom.current) element.scrollTop=element.scrollHeight;
+  },[anchor,data?.messages.length,scrollKey]);
   const changeText = (value: string) => {
+    sendKey.current = undefined;
     setText(value);
     try {
-      if (value) localStorage.setItem(draftKey,value);
+      if (value) localStorage.setItem(draftKey,JSON.stringify({text:value,key:sendKey.current}));
       else localStorage.removeItem(draftKey);
     } catch { setError("Не удалось сохранить черновик."); }
   };
   useEffect(() => {
     if (!ready) return;
     const timer = window.setTimeout(() => {
-      try { setText(localStorage.getItem(draftKey) ?? ""); }
+      try {
+        const draft = localStorage.getItem(draftKey) ?? "";
+        if (!draft.startsWith("{")) { setText(draft); return; }
+        try {
+          const restored = JSON.parse(draft);
+          setText(typeof restored.text === "string" ? restored.text : draft);
+          sendKey.current = typeof restored.key === "string" ? restored.key : undefined;
+        } catch { setText(draft); }
+      }
       catch { setError("Не удалось открыть черновик."); }
     },0);
     return () => window.clearTimeout(timer);
@@ -55,9 +86,11 @@ export default function GroupPage() {
       });
     };
     load();
-    const timer = window.setInterval(load, 2000);
-    return () => { controller.abort(); window.clearInterval(timer); };
-  }, [query, ready]);
+    const event = (message: Event) => { if ((message as CustomEvent<{group?:number}>).detail.group === group) load(); };
+    const timer = window.setInterval(load, 6500);
+    window.addEventListener("secretspace-chat",event);
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("secretspace-chat",event); };
+  }, [group, query, ready]);
 
   const update = async (body: Record<string, unknown>) => {
     if (busy) return false;
@@ -65,7 +98,7 @@ export default function GroupPage() {
     setError("");
     try {
       await messenger("", { ...body, group });
-      setData(await messenger<Group>(query));
+      void messenger<Group>(query).then(setData).catch(()=>{});
       return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Действие недоступно.");
@@ -105,7 +138,15 @@ export default function GroupPage() {
           </form>}
         </details>
       </header>
-      <div className="max-h-[60vh] min-h-40 space-y-2 overflow-y-auto p-4">
+      <div ref={history} onScroll={event=>{
+        if (anchor) return;
+        const {scrollTop,clientHeight,scrollHeight} = event.currentTarget;
+        nearBottom.current=scrollHeight-clientHeight-scrollTop<80;
+        try {
+          if (nearBottom.current) sessionStorage.removeItem(scrollKey);
+          else sessionStorage.setItem(scrollKey,String(scrollTop));
+        } catch {}
+      }} className="max-h-[60vh] min-h-40 space-y-2 overflow-y-auto p-4">
         {data.messages.map(message => {
           const member = data.members.find(item => item.id === message.senderId);
           const own = message.senderId === currentUser.id;
@@ -122,7 +163,12 @@ export default function GroupPage() {
       </div>
       <form className="space-y-2 border-t border-gray-200 p-4 dark:border-neutral-800" onSubmit={async event => {
         event.preventDefault();
-        if (text.trim() && await update({ action: "groupMessage", text, replyTo: replyTo?.id })) { changeText(""); setReplyTo(undefined); }
+        if (!text.trim() || busy) return;
+        sendKey.current ??= crypto.randomUUID();
+        try { localStorage.setItem(draftKey,JSON.stringify({text,key:sendKey.current})); } catch {}
+        if (await update({action:"groupMessage",text,replyTo:replyTo?.id,clientKey:sendKey.current})) {
+          changeText(""); setReplyTo(undefined);
+        }
       }}>
         {replyTo && <p className="truncate text-sm">Ответ: {replyTo.text} <button type="button" className="underline" onClick={() => setReplyTo(undefined)}>Отмена</button></p>}
         {mentions !== undefined && <div className="flex flex-wrap gap-2">{data.members.filter(member => member.username.startsWith(mentions.toLowerCase())).slice(0,5).map(member =>

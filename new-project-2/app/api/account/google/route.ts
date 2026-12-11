@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
   const form = new URLSearchParams(body);
   const mode = form.get("mode");
   const next = form.get("next");
-  if (mode !== "login" && mode !== "register" && mode !== "link") {
+  if (mode !== "login" && mode !== "register" && mode !== "link" && mode !== "recover") {
     return new NextResponse(null, { status: 400 });
   }
   const token = request.cookies.get(SESSION_COOKIE)?.value;

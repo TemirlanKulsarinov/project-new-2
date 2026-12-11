@@ -1,3 +1,4 @@
+import { enforceCaseOwner } from "@/lib/server/moderationCases";
 import { database } from "@/lib/server/accounts";
 import { activeRestriction, SocialError, transaction } from "@/lib/server/social";
 import { removeStorageObjects } from "@/lib/server/socialStorage";
@@ -38,6 +39,7 @@ export async function permanentlyDeleteAccount(actor: number, target: number, us
       SELECT id,CASE WHEN ready THEN now() ELSE now()+interval '15 minutes' END
       FROM public.social_media WHERE owner_id=$1 ON CONFLICT DO NOTHING
     `,[target]);
+    if (reason) await enforceCaseOwner(client,actor,"account",target);
     if (reason) await client.query(`
       INSERT INTO public.moderation_log(moderator_id,target_kind,target_id,decision,reason)
       VALUES ($1,'account',$2,'delete',$3)

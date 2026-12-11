@@ -43,6 +43,7 @@ export default function MessagesPage() {
     searchButton.current?.focus({preventScroll:true});
   };
   const router = useRouter();
+  const [requests,setRequests] = useState<{username:string}[]>([]);
   const [groups, setGroups] = useState<{id:number;title:string}[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
@@ -54,11 +55,14 @@ export default function MessagesPage() {
     if (!ready) return;
     const controller = new AbortController();
     const load = () => {
-      if (!document.hidden) void messenger<{id:number;title:string}[]>("", undefined, controller.signal).then(setGroups).catch(() => {});
+      if (document.hidden) return;
+      void messenger<{id:number;title:string}[]>("", undefined, controller.signal).then(setGroups).catch(() => {});
+      void messenger<{username:string}[]>("?requests", undefined, controller.signal).then(setRequests).catch(() => {});
     };
     load();
-    const timer = window.setInterval(load, 4500);
-    return () => { controller.abort(); window.clearInterval(timer); };
+    const timer = window.setInterval(load, 7000);
+    window.addEventListener("secretspace-chat",load);
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("secretspace-chat",load); };
   }, [ready, currentUser.id]);
   const conversations = useMemo(() => {
     const latestByUser = new Map<number, ChatMessage>();
@@ -131,6 +135,12 @@ export default function MessagesPage() {
           ...conversations.map(({user}) => ({value:`peer:${user.id}`,label:`@${user.username}`})),
           ...groups.map(group => ({value:`group:${group.id}`,label:group.title})),
         ]} /> : <>
+      {ready && requests.length>0 && <section className="surface-enter border-b border-gray-200 p-5 dark:border-neutral-800">
+        <h2 className="mb-2 text-sm font-bold">Запросы на переписку</h2>
+        <ul className="flex flex-wrap gap-2">{requests.map(({username})=><li key={username}>
+          <Link className="block rounded-full border px-3 py-2 text-sm font-semibold hover:border-purple-500" href={`/messages/${username}`}>@{username}</Link>
+        </li>)}</ul>
+      </section>}
       {ready && groups.filter(group => group.title.toLowerCase().includes(needle)).map(group => <Link key={group.id}
         href={`/messages/group/${group.id}`} className="block border-b border-gray-100 px-5 py-4 transition hover:bg-gray-50 dark:border-neutral-800 dark:hover:bg-neutral-900">
         <span className="block font-bold">{group.title}</span>

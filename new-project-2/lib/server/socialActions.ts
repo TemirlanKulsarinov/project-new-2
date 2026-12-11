@@ -1,4 +1,6 @@
+import { lockChat, requireChatAccess, checkMessageRate } from "@/lib/server/chatAccess";
 import type { PoolClient } from "pg";
+import { enforceCaseOwner, lockModerationCase, type CaseKind } from "@/lib/server/moderationCases";
 import { profileIdOffset } from "@/lib/server/accounts";
 import { SocialError, activeRestriction, transaction, type SocialActor } from "@/lib/server/social";
 import { CHAT_REACTIONS, MESSAGE_EDIT_WINDOW_MS, POST_EDIT_WINDOW_MS, hashtags, preferenceKinds, restrictionLabels, MAX_POST_TAGS, normalizePostTag } from "@/lib/social";
@@ -37,10 +39,6 @@ function assureModerator(actor: SocialActor) {
   required(actor.moderator, "Только для модераторов.", 403);
 }
 
-async function lockConversation(client: PoolClient, a: number, b: number) {
-  await client.query("SELECT pg_advisory_xact_lock($1, $2)", [Math.min(a, b), Math.max(a, b)]);
-}
-
 async function getPost(client: PoolClient, id: number, actor: SocialActor) {
   const { rows: [post] } = await client.query<PostRow>("SELECT * FROM public.posts WHERE id=$1 FOR UPDATE", [id]);
   required(post && (actor.moderator || !await blockBetween(client, actor.id, post.author_id)), "Пост недоступен.", 404);
@@ -52,17 +50,18 @@ async function attachmentIds(client: PoolClient, submitted: unknown, actor: Soci
   required(Array.isArray(submitted) && submitted.length <= 5 && submitted.every((id) => typeof id === "string" && uuid.test(id)));
   const ids = [...new Set<string>(submitted)];
   if (!ids.length) return ids;
-  const { rows } = await client.query<{ bytes: number; mime_type: string }>(`
-    SELECT bytes,mime_type FROM public.social_media
+  const { rows } = await client.query<{ bytes: number; mime_type: string; privacy_safe: boolean }>(`
+    SELECT bytes,mime_type,privacy_safe FROM public.social_media
     WHERE id=ANY($1::uuid[]) AND owner_id=$2 AND ready AND post_id IS NULL AND message_id IS NULL FOR UPDATE
   `, [ids, actor.id]);
   required(rows.length === ids.length && rows.reduce((sum, item) => sum + item.bytes, 0) <= 50 * 1024 * 1024
-    && (!forPost || rows.every(({mime_type}) => /^(image|video|audio)\//.test(mime_type))), "Часть вложений недоступна.");
+    && (!forPost || rows.every(({mime_type,privacy_safe}) => mime_type.startsWith("image/") ? privacy_safe : /^(video|audio)\//.test(mime_type))), "Часть вложений недоступна.");
   return ids;
 }
 
-async function logDecision(client: PoolClient, actor: SocialActor, kind: "post" | "comment" | "account", target: number,
+async function logDecision(client: PoolClient, actor: SocialActor, kind: CaseKind, target: number,
   decision: string, reason: string, submitted: Date | null, recipient: number, postId: number | null) {
+  await enforceCaseOwner(client,actor.id,kind,target);
   await client.query(`
     INSERT INTO public.moderation_log (moderator_id, target_kind, target_id, decision, reason, submitted_at)
     VALUES ($1,$2,$3,$4,$5,$6)
@@ -84,6 +83,16 @@ async function oldestReport(client: PoolClient, kind: "post_id" | "comment_id" |
 async function postAction(client: PoolClient, actor: SocialActor, body: Input) {
   const action = body.action;
   if (action === "createPost") {
+    const title = clean(body.title,80);
+    const text = clean(body.text,600);
+    const {rows:[recent]} = await client.query<{total:number;duplicate:boolean}>(`
+      SELECT count(*) FILTER (WHERE created_at > now()-interval '10 minutes')::int AS total,
+        coalesce(bool_or(lower(regexp_replace(body,'\\s+',' ','g')) =
+          lower(regexp_replace($2,'\\s+',' ','g'))),false) AS duplicate
+      FROM public.posts WHERE author_id=$1 AND created_at>now()-interval '24 hours'
+    `,[actor.id,text]);
+    required(recent.total<5,"За 10 минут можно опубликовать до пяти постов.",429);
+    required(!recent.duplicate,"Вы уже опубликовали этот текст за последние сутки.",409);
     const settings = body.reveal as Input | undefined;
     const mode = settings?.mode;
     required(mode === "public" || mode === "time" || mode === "likes");
@@ -105,7 +114,7 @@ async function postAction(client: PoolClient, actor: SocialActor, body: Input) {
       INSERT INTO public.posts (author_id,title,body,reveal_mode,reveal_likes,reveal_at,revealed_at,tags,poll_question,poll_options)
       VALUES ($1,$2,$3,$4,$5,now() + ($6::int * interval '1 minute'), CASE WHEN $4='public' THEN now() END,$7,$8,$9)
       RETURNING id
-    `, [actor.id, clean(body.title, 80), clean(body.text, 600), mode, mode === "likes" ? integer(settings?.likes, 1, 100) : null,
+    `, [actor.id, title, text, mode, mode === "likes" ? integer(settings?.likes, 1, 100) : null,
       mode === "time" ? integer(settings?.minutes, 1, 30 * 24 * 60) : null, [...new Set(tags)], question, options]);
     if (ids.length) await client.query("UPDATE public.social_media SET post_id=$1 WHERE id=ANY($2::uuid[])", [id, ids]);
     return { id };
@@ -171,6 +180,14 @@ async function postAction(client: PoolClient, actor: SocialActor, body: Input) {
         return {};
       }
       required(kind !== "watch" || !post.revealed_at, "Автор уже раскрыт.", 409);
+      if (kind === "like") {
+        const {rows:[recent]} = await client.query<{total:number;already:boolean}>(`
+          SELECT count(*) FILTER (WHERE created_at>now()-interval '1 minute')::int AS total,
+            coalesce(bool_or(post_id=$2),false) AS already FROM public.post_interactions
+          WHERE account_id=$1 AND kind='like' AND (created_at>now()-interval '1 minute' OR post_id=$2)
+        `,[actor.id,post.id]);
+        required(recent.already || recent.total<30,"Слишком много лайков. Подождите минуту.",429);
+      }
       await client.query("INSERT INTO public.post_interactions (post_id,account_id,kind) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", key);
       if (kind === "like" && post.reveal_mode === "likes" && !post.revealed_at) {
         const result = await client.query(`
@@ -272,7 +289,7 @@ async function chatAction(client: PoolClient, actor: SocialActor, body: Input) {
       await client.query("UPDATE public.messages SET read_at=now() WHERE sender_id=$1 AND recipient_id=$2 AND read_at IS NULL",[peer,actor.id]);
       return {};
     }
-    await lockConversation(client,actor.id,peer);
+    await lockChat(client,actor.id,peer);
     required(!await blockBetween(client,actor.id,peer), "Переписка заблокирована.",403);
     const key = body.clientKey;
     if (key !== undefined) {
@@ -283,6 +300,8 @@ async function chatAction(client: PoolClient, actor: SocialActor, body: Input) {
         return { id: existing.id };
       }
     }
+    await requireChatAccess(client,actor.id,peer);
+    await checkMessageRate(client,actor.id);
     const ids = await attachmentIds(client,body.media,actor,false);
     const text = clean(body.text,1000,true);
     required(text || ids.length, "Напишите сообщение или добавьте файл.");
@@ -385,7 +404,7 @@ export function socialAction(actor: SocialActor, body: Input) {
         return chatAction(client,actor,body);
       case "follow": case "block": {
         const peer = await otherAccount(client,actor,body.userId);
-        await lockConversation(client,actor.id,peer);
+        await lockChat(client,actor.id,peer);
         if (body.enabled === true) {
           required(body.action !== "follow" || !await blockBetween(client,actor.id,peer),"Пользователь заблокирован.",403);
           await client.query("INSERT INTO public.relationships VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",[actor.id,peer,body.action]);
@@ -407,9 +426,33 @@ export function socialAction(actor: SocialActor, body: Input) {
         await client.query("UPDATE public.notifications SET read_at=now() WHERE account_id=$1 AND read_at IS NULL AND ($2::int IS NULL OR id=$2)",
           [actor.id, body.id === undefined ? null : integer(body.id)]);
         return {};
+      case "updateModerationCase": {
+        assureModerator(actor);
+        const kind = body.kind;
+        required(kind === "post" || kind === "comment" || kind === "account");
+        const target = kind === "account" ? rawAccount(body.targetId) : integer(body.targetId);
+        const column = ({post:"post_id",comment:"comment_id",account:"target_account_id"} as const)[kind];
+        await enforceCaseOwner(client,actor.id,kind,target);
+        required(await oldestReport(client,column,target),"Жалоба уже закрыта.",409);
+        let assignee: number | null | undefined;
+        if (body.assigneeId !== undefined) {
+          assignee = body.assigneeId === null ? null : rawAccount(body.assigneeId);
+          if (assignee !== null) {
+            const mod = await client.query("SELECT 1 FROM public.accounts WHERE id=$1 AND role='moderator'",[assignee]);
+            required(mod.rowCount,"Модератор недоступен.",404);
+          }
+        }
+        required(assignee !== undefined || typeof body.urgent === "boolean");
+        await client.query(`INSERT INTO public.moderation_cases (kind,target_id,assignee_id,urgent)
+          VALUES ($1,$2,$3,coalesce($4,false)) ON CONFLICT (kind,target_id) DO UPDATE SET
+          assignee_id=CASE WHEN $5 THEN EXCLUDED.assignee_id ELSE moderation_cases.assignee_id END,
+          urgent=coalesce($4,moderation_cases.urgent)`,[kind,target,assignee ?? null,typeof body.urgent === "boolean" ? body.urgent : null,assignee !== undefined]);
+        return {};
+      }
       case "reportUser":
       case "dismissAccountReports": {
         const peer = await otherAccount(client,actor,body.userId);
+        await lockModerationCase(client,"account",peer);
         if (body.action === "reportUser") {
           await client.query("INSERT INTO public.reports (reporter_id,target_account_id,reason) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
             [actor.id,peer,clean(body.reason,200)]);

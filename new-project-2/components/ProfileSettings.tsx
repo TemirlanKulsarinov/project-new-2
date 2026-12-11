@@ -6,6 +6,7 @@ import { AppContext, type User } from "@/context/AppContext";
 import { preferenceKinds } from "@/lib/social";
 import SearchPicker from "@/components/SearchPicker";
 import { GoogleSignIn, GoogleStatus } from "@/components/GoogleSignIn";
+import ActiveSessions from "@/components/ActiveSessions";
 import AccountDeletion from "@/components/AccountDeletion";
 import Avatar from "@/components/Avatar";
 import BackBar from "@/components/BackBar";
@@ -32,7 +33,9 @@ export default function ProfileSettings({ googleEnabled, googleStatus }: { googl
         <GoogleStatus status={googleStatus} />
         <GoogleSignIn mode="link" />
       </section>}
+      {ready && <ActiveSessions key={currentUser.id} />}
       {ready && <AccountDeletion key={currentUser.id} />}
+      {ready && <Link href="/reports" className="block px-5 pt-5 font-semibold underline">Мои жалобы</Link>}
       {ready && <Link href="/appeals" className="block p-5 font-semibold underline">Ограничения и апелляции</Link>}
     </div>
   );

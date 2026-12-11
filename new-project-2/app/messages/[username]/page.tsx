@@ -14,7 +14,7 @@ import { useMessageAnchor, useScrollToMessage } from "@/lib/useMessageAnchor";
 import { messenger } from "@/lib/messenger";
 import VoiceMessage, { VoicePreview } from "@/components/VoiceMessage";
 import { useChatCall } from "@/components/ChatCalls";
-import { cardClass, inputClass } from "@/lib/ui";
+import { cardClass, inputClass, primaryBtn } from "@/lib/ui";
 
 export default function ConversationPage() {
   const { username: routeUsername } = useParams<{ username: string }>();
@@ -27,7 +27,11 @@ function Conversation({ username }: { username: string }) {
   const { ready, currentUser, users, messages, blockedUserIds, blockedByUserIds, sendMessage, editMessage, deleteMessage, reactToMessage, readConversation } = useContext(AppContext);
   const anchor = useMessageAnchor();
   const [text, setText] = useState("");
-  const [chatStatus, setChatStatus] = useState<{ pinnedId: number | null; typing: boolean }>();
+  const [chatStatus, setChatStatus] = useState<{ pinnedId: number | null; typing: boolean; allowed: boolean; outgoing: string | null; incoming: string | null }>();
+  const [requestPending,setRequestPending] = useState(false);
+  const [requestError,setRequestError] = useState("");
+  const nearBottom = useRef(true);
+  const restoredScroll = useRef(false);
   const [firstUnread, setFirstUnread] = useState<number>();
   const [gallery, setGallery] = useState(false);
   const [forwardPeer, setForwardPeer] = useState("");
@@ -127,12 +131,22 @@ function Conversation({ username }: { username: string }) {
     target.scrollIntoView({ block: "nearest", behavior: animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant" });
     return true;
   };
-  useEffect(() => {
-    if (query || anchor || !historyRef.current) return;
-    if (firstUnreadMessage && jump(firstUnreadMessage, false)) return;
+  useLayoutEffect(() => {
     const history = historyRef.current;
-    if (!firstUnread) history.scrollTop = history.scrollHeight;
-  }, [anchor, conversation.length, firstUnread, firstUnreadMessage, query]);
+    if (query || anchor || !history) return;
+    if (!restoredScroll.current) {
+      restoredScroll.current = true;
+      let previous: string | null = null;
+      try { previous = sessionStorage.getItem(`${draftKey}:scroll`); } catch {}
+      if (previous !== null && Number.isFinite(Number(previous))) {
+        history.scrollTop = Number(previous);
+        nearBottom.current = history.scrollHeight-history.scrollTop-history.clientHeight < 80;
+        return;
+      }
+      if (firstUnreadMessage && jump(firstUnreadMessage,false)) return;
+    }
+    if (nearBottom.current) history.scrollTop = history.scrollHeight;
+  }, [anchor, conversation.length, draftKey, firstUnreadMessage, query]);
 
   useEffect(() => {
     if (!recipientId || !unread) return;
@@ -150,12 +164,16 @@ function Conversation({ username }: { username: string }) {
     if (!recipientId || blocked) return;
     const controller = new AbortController();
     const refresh = () => {
-      if (!document.hidden) void messenger<{pinnedId:number|null;typing:boolean}>(`?peer=${recipientId}`, undefined, controller.signal)
+      if (!document.hidden) void messenger<NonNullable<typeof chatStatus>>(`?peer=${recipientId}`, undefined, controller.signal)
         .then(setChatStatus).catch(() => {});
     };
     refresh();
-    const timer = window.setInterval(refresh, 1600);
-    return () => { controller.abort(); window.clearInterval(timer); };
+    const event = (message: Event) => {
+      if ((message as CustomEvent<{peer?:number}>).detail.peer === recipientId) refresh();
+    };
+    const timer = window.setInterval(refresh, 2200);
+    window.addEventListener("secretspace-chat",event);
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("secretspace-chat",event); };
   }, [recipientId, blocked]);
 
   useEffect(() => () => window.clearTimeout(gesture.current?.timer), []);
@@ -257,9 +275,20 @@ function Conversation({ username }: { username: string }) {
     );
   }
 
+  const changeRequest = async (accept?: boolean) => {
+    setRequestPending(true);
+    setRequestError("");
+    try {
+      await messenger("", {action:accept === undefined ? "requestChat" : "decideChat",peer:recipient.id,accept});
+      setChatStatus(await messenger<NonNullable<typeof chatStatus>>(`?peer=${recipient.id}`));
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : "Не удалось обновить запрос.");
+    } finally { setRequestPending(false); }
+  };
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (sending.current || !draftLoaded) return;
+    if (sending.current || !draftLoaded || !chatStatus?.allowed) return;
     sending.current = true;
     setPending(true);
     setFileError("");
@@ -333,8 +362,8 @@ function Conversation({ username }: { username: string }) {
     <div className={cardClass}>
       <BackBar label="Сообщения" fallback="/messages">
         {!blocked && <div className="flex flex-wrap justify-end gap-2 text-xs">
-          <button type="button" onClick={() => startCall(recipient.id, recipient.username, false)}>Аудиозвонок</button>
-          <button type="button" onClick={() => startCall(recipient.id, recipient.username, true)}>Видеозвонок</button>
+          <button type="button" disabled={!chatStatus?.allowed} onClick={() => startCall(recipient.id, recipient.username, false)}>Аудиозвонок</button>
+          <button type="button" disabled={!chatStatus?.allowed} onClick={() => startCall(recipient.id, recipient.username, true)}>Видеозвонок</button>
         </div>}
       </BackBar>
       <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-5 py-4 dark:border-neutral-800">
@@ -398,7 +427,15 @@ function Conversation({ username }: { username: string }) {
             <li key={`${message.id}:${file.id}`} className="min-w-0"><ChatAttachment file={file} /></li>))}</ul>
           : <p className="text-sm text-gray-500">Вложений пока нет.</p>}
       </section>}
-      <div ref={historyRef} className="flex max-h-[60vh] min-h-[35vh] flex-col gap-3 overflow-y-auto p-5">
+      <div ref={historyRef} onScroll={event => {
+        if (query || anchor) return;
+        const {scrollHeight,scrollTop,clientHeight} = event.currentTarget;
+        nearBottom.current = scrollHeight-scrollTop-clientHeight<80;
+        try {
+          if (nearBottom.current) sessionStorage.removeItem(`${draftKey}:scroll`);
+          else sessionStorage.setItem(`${draftKey}:scroll`,String(scrollTop));
+        } catch {}
+      }} className="flex max-h-[60vh] min-h-[35vh] flex-col gap-3 overflow-y-auto p-5">
         {conversation.length === 0 && (
           <p className="m-auto text-center text-sm text-gray-500 dark:text-neutral-400">
             Начните переписку с @
@@ -509,7 +546,7 @@ function Conversation({ username }: { username: string }) {
               <button type="button" onClick={async () => {
                 const message = pinned?.id === actionMessage.id ? null : actionMessage.id;
                 if (await action({ action: "pin", peer: recipient.id, message }))
-                  setChatStatus(previous => ({ typing: previous?.typing ?? false, pinnedId: message }));
+                  setChatStatus(previous=>previous ? {...previous,pinnedId:message} : previous);
               }}>{pinned?.id === actionMessage.id ? "Открепить" : "Закрепить"}</button>
               {CHAT_REACTIONS.map((reaction) => (
                 <button className="grid size-9 place-items-center rounded-lg text-xl hover:bg-purple-500/15" key={reaction} type="button" aria-label={`Реакция ${reaction}`}
@@ -553,6 +590,20 @@ function Conversation({ username }: { username: string }) {
             ? "Вы заблокировали этого пользователя. Разблокируйте его в меню профиля, чтобы продолжить переписку."
             : "Этот пользователь ограничил переписку с вами."}
         </div>
+      ) : !chatStatus?.allowed ? (
+        <section className="surface-enter grid justify-items-center gap-3 border-t border-gray-200 p-5 text-center text-sm dark:border-neutral-800">
+          {!chatStatus ? <p role="status">Проверяем доступ к переписке…</p> : chatStatus.incoming === "pending" ? <>
+            <p>@{recipient.username} хочет начать переписку.</p>
+            <div className="flex flex-wrap justify-center gap-3">
+              <button type="button" disabled={requestPending} className={primaryBtn} onClick={()=>void changeRequest(true)}>Принять</button>
+              <button type="button" disabled={requestPending} className="rounded-full border px-4 py-2" onClick={()=>void changeRequest(false)}>Отклонить</button>
+            </div>
+          </> : chatStatus.outgoing === "pending" ? <p role="status">Запрос отправлен. Сообщения станут доступны после подтверждения.</p>
+          : chatStatus.outgoing === "declined" ? <p>Переписка недоступна.</p>
+          : chatStatus.incoming === "declined" ? <p>Вы отклонили запрос на переписку.</p>
+          : <button type="button" disabled={requestPending} className={primaryBtn} onClick={()=>void changeRequest()}>Запросить переписку</button>}
+          {requestError && <p role="alert" className="text-red-600">{requestError}</p>}
+        </section>
       ) : (
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3 border-t border-gray-200 p-4 dark:border-neutral-800">
           {(editing || replyTo) && (

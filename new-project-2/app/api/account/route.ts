@@ -121,6 +121,7 @@ export async function POST(request: NextRequest) {
 
   const db = database();
   let id: number;
+  let verifiedPasswordHash: string | undefined;
   if (registration && profile) {
     if (!await allowAttempt(`auth:${digest(registration.email)}`, 10)) return reply({ error: "Слишком много попыток. Повторите через 15 минут." }, 429);
     const hash = await hashPassword(password);
@@ -153,12 +154,14 @@ export async function POST(request: NextRequest) {
     const matches = await passwordMatches(password, account?.password_hash as string | undefined);
     if (!account || !matches) return reply({ error: "Неверный логин или пароль." }, 401);
     id = Number(account.id);
+    verifiedPasswordHash = String(account.password_hash);
   }
 
   const priorSaved = session.saved.find((entry) => entry.id === id);
   if (session.id !== id && !priorSaved && session.saved.length >= MAX_SAVED_SESSIONS) return reply({ error: maxAccountsError }, 409);
   const saved = await keepPrevious(session, id);
-  const token = await startSession(id, session.id === id ? session.token : priorSaved?.token);
+  const token = await startSession(id, session.id === id ? session.token : priorSaved?.token,verifiedPasswordHash);
+  if (!token) return reply({ error:"Сессия изменилась. Войдите снова." },401);
   const response = reply(await accountPayload(id, saved), registering ? 201 : 200);
   if (google) setGoogleCookie(response, google, "registration", "");
   return sessionReply(request, response, token, saved, google?.secure);

@@ -3,6 +3,7 @@ import type { AccountReport, AppNotification, ChatMessage, Post, User } from "@/
 export type RevealMode = "likes" | "time" | "public";
 export type RevealSettings = { mode: RevealMode; likes?: number; minutes?: number };
 export type ProfileDetails = { coverUrl?: string; linkUrl?: string; pinnedPostId?: number };
+export type ModerationCase = {kind:"post"|"comment"|"account";targetId:number;assigneeId:number|null;urgent:boolean};
 export type ModerationDecision = { id: number; targetKind: string; targetId: number; decision: string; reason: string; createdAt: number };
 export type SocialStats = { registrations: number; activeAuthors: number; revealed: number; handled: number; averageReviewMinutes: number | null };
 export type SocialSnapshot = {
@@ -26,6 +27,7 @@ export type SocialSnapshot = {
   tags: string[];
   profiles: Record<number, ProfileDetails>;
   moderationLog: ModerationDecision[];
+  moderationCases: ModerationCase[];
 };
 
 export const POST_EDIT_WINDOW_MS = 15 * 60_000;

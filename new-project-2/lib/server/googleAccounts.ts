@@ -28,7 +28,7 @@ export function googleConfig() {
 }
 
 type Config = NonNullable<ReturnType<typeof googleConfig>>;
-type Mode = "login" | "register" | "link";
+type Mode = "login" | "register" | "link" | "recover";
 type Flow = {
   mode: Mode; next: string; state: string; verifier: string; nonce: string;
   expires: number; sessionHash?: string;
@@ -55,11 +55,11 @@ export function googleRedirect(config: Config, path: string, status?: string, ne
   } });
 }
 
-export function googleCookie(config: Config, kind: "flow" | "registration") {
+export function googleCookie(config: Config, kind: "flow" | "registration" | "recovery") {
   return `${config.secure ? "__Host-" : ""}secretspace_google_${kind}`;
 }
 
-export function setGoogleCookie(response: NextResponse, config: Config, kind: "flow" | "registration", value: string) {
+export function setGoogleCookie(response: NextResponse, config: Config, kind: "flow" | "registration" | "recovery", value: string) {
   response.cookies.set(googleCookie(config, kind), value, {
     path: "/", secure: config.secure, httpOnly: true, sameSite: "lax", maxAge: value ? FLOW_SECONDS : 0,
   });
@@ -91,7 +91,8 @@ export function startGoogle(config: Config, mode: Mode, next: string, sessionHas
   } });
   const payload = Buffer.from(JSON.stringify(flow)).toString("base64url");
   setGoogleCookie(response, config, "flow", payload + "." + signature(config, payload).toString("base64url"));
-  setGoogleCookie(response, config, "registration", "");
+  if (mode === "recover") setGoogleCookie(response,config,"recovery","");
+  else setGoogleCookie(response, config, "registration", "");
   return response;
 }
 

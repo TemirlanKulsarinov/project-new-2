@@ -1,5 +1,5 @@
 "use client";
-import React, { useContext, useEffect, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AccountReport, AppContext, Report } from "@/context/AppContext";
 import { restrictionLabels, type RestrictionKind } from "@/lib/social";
@@ -12,7 +12,7 @@ import ModerationTrends from "@/components/ModerationTrends";
 import PostCard from "@/components/PostCard";
 import BackBar from "@/components/BackBar";
 import TimeAgo from "@/components/TimeAgo";
-import { cardClass } from "@/lib/ui";
+import { cardClass, inputClass, primaryBtn } from "@/lib/ui";
 import { plural } from "@/lib/format";
 
 // Сводка причин: «Спам или реклама ×2, Другое»
@@ -26,11 +26,6 @@ function accountReasonsSummary(reports: AccountReport[]) {
   const counts = new Map<string, number>();
   reports.forEach((report) => counts.set(report.reason, (counts.get(report.reason) ?? 0) + 1));
   return [...counts.entries()].map(([reason, count]) => (count > 1 ? `${reason} ×${count}` : reason)).join(", ");
-}
-
-function withReason(label: string, apply: (reason: string) => void) {
-  const reason = window.prompt(label)?.trim();
-  if (reason) apply(reason);
 }
 
 const decisions: Record<string, string> = {
@@ -50,9 +45,17 @@ const tabs = [
 type Tab = typeof tabs[number][0];
 
 export default function ModerationPanel() {
-  const { ready, posts, users, accountReports, moderationLog, reportSnapshots, currentUser, isModerator, deletePost, rejectPostDeletion, deleteComment, dismissReports, dismissCommentReports, dismissAccountReports } =
+  const { moderationCases,updateModerationCase,ready, posts, users, accountReports, moderationLog, reportSnapshots, currentUser, isModerator, deletePost, rejectPostDeletion, deleteComment, dismissReports, dismissCommentReports, dismissAccountReports } =
     useContext(AppContext);
 
+  const reasonDialog = useRef<HTMLDialogElement>(null);
+  const [decision,setDecision] = useState<{label:string;apply:(reason:string)=>void}>();
+  const withReason = (label:string,apply:(reason:string)=>void) => {
+    setDecision({label,apply});
+    reasonDialog.current?.showModal();
+  };
+  const [onlyUrgent,setOnlyUrgent] = useState(false);
+  const [assignmentFilter,setAssignmentFilter] = useState("all");
   const [reasonFilter,setReasonFilter] = useState("");
   const [queueOrder,setQueueOrder] = useState<"priority"|"oldest">("priority");
   const [tab,setTab] = useState<Tab>("reports");
@@ -97,12 +100,42 @@ export default function ModerationPanel() {
   ].map(report => report.reason))].sort((a,b) => a.localeCompare(b,"ru"));
   type QueueReport = {reason:string;createdAt:number};
   const waitingSince = (reports: QueueReport[]) => Math.min(...reports.map(report => report.createdAt));
-  const include = (reports: QueueReport[]) => !reasonFilter || reports.some(report => report.reason === reasonFilter);
-  const sort = (a: QueueReport[],b: QueueReport[]) =>
+  const cases = new Map(moderationCases.map(item=>[`${item.kind}:${item.targetId}`,item]));
+  const moderators = Object.values(users).filter(user=>user.role==="moderator");
+  type Kind = "post"|"comment"|"account";
+  const queueItem = (kind:Kind,targetId:number) => cases.get(`${kind}:${targetId}`);
+  const include = (reports: QueueReport[],kind:Kind,targetId:number) => {
+    const item = queueItem(kind,targetId);
+    const assigneeId = item?.assigneeId;
+    return (!reasonFilter || reports.some(report=>report.reason===reasonFilter))
+      && (!onlyUrgent || item?.urgent)
+      && (assignmentFilter==="all" || (assignmentFilter==="mine" ? assigneeId===currentUser.id : !assigneeId));
+  };
+  const sort = (a: QueueReport[],b: QueueReport[],kind:Kind,first:number,second:number) =>
+    Number(Boolean(queueItem(kind,second)?.urgent))-Number(Boolean(queueItem(kind,first)?.urgent)) ||
     (queueOrder === "priority" ? b.length-a.length : 0) || waitingSince(a)-waitingSince(b);
-  const reportedPosts = pendingPosts.filter(post => include(post.reports)).sort((a,b) => sort(a.reports,b.reports));
-  const reportedComments = pendingComments.filter(({comment}) => include(comment.reports)).sort((a,b) => sort(a.comment.reports,b.comment.reports));
-  const reportedAccounts = pendingAccounts.filter(item => include(item.reports)).sort((a,b) => sort(a.reports,b.reports));
+  const reportedPosts = pendingPosts.filter(post=>include(post.reports,"post",post.id)).sort((a,b)=>sort(a.reports,b.reports,"post",a.id,b.id));
+  const reportedComments = pendingComments.filter(({comment})=>include(comment.reports,"comment",comment.id))
+    .sort((a,b)=>sort(a.comment.reports,b.comment.reports,"comment",a.comment.id,b.comment.id));
+  const reportedAccounts = pendingAccounts.filter(item=>include(item.reports,"account",item.userId))
+    .sort((a,b)=>sort(a.reports,b.reports,"account",a.userId,b.userId));
+  const caseControls = (kind:Kind,targetId:number) => {
+    const item = queueItem(kind,targetId);
+    const assigneeId = item?.assigneeId ?? null;
+    const locked = assigneeId !== null && assigneeId !== currentUser.id && moderators.some(mod=>mod.id===assigneeId);
+    return <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+      {item?.urgent && <span className="rounded-full bg-red-100 px-2.5 py-1 font-bold text-red-800 dark:bg-red-950 dark:text-red-200">Срочная</span>}
+      {locked ? <span>Рассматривает @{users[assigneeId]?.username}</span> : <>
+        <SearchPicker label="Ответственный" placeholder="Найти модератора" value={assigneeId}
+          options={moderators.map(mod=>({value:mod.id,label:`@${mod.username}`}))} clearLabel="Снять назначение"
+          onChange={value=>void updateModerationCase(kind,targetId,{assigneeId:value})} />
+        {!assigneeId && <button type="button" className="rounded-full border px-3 py-2 font-semibold"
+          onClick={()=>void updateModerationCase(kind,targetId,{assigneeId:currentUser.id})}>Взять в работу</button>}
+        <button type="button" aria-pressed={Boolean(item?.urgent)} className="rounded-full border px-3 py-2 font-semibold"
+          onClick={()=>void updateModerationCase(kind,targetId,{urgent:!item?.urgent})}>{item?.urgent ? "Снять срочность" : "Отметить срочной"}</button>
+      </>}
+    </div>;
+  };
   const anonymous = posts.filter((p) => p.isAnonymous);
 
   const stats = [
@@ -162,6 +195,12 @@ export default function ModerationPanel() {
                   <option value="priority">Больше жалоб</option><option value="oldest">Дольше ждут</option>
                 </select>
               </label>
+              <label className="grid gap-1">Ответственный
+                <select value={assignmentFilter} onChange={event=>setAssignmentFilter(event.target.value)} className="rounded-lg border px-2 py-1 dark:bg-neutral-900">
+                  <option value="all">Все</option><option value="mine">Мои</option><option value="unassigned">Без назначения</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={onlyUrgent} onChange={event=>setOnlyUrgent(event.target.checked)} />Только срочные</label>
             </div>
           </div>
           {/* Жалобы на посты */}
@@ -179,6 +218,7 @@ export default function ModerationPanel() {
                     {post.reports.length} {plural(post.reports.length, ["жалоба", "жалобы", "жалоб"])}: {reasonsSummary(post.reports)}
                   </p>
                   <p className="text-xs text-gray-400 dark:text-neutral-500 mt-0.5">От {names(post.reports)} · Первая жалоба <TimeAgo ts={waitingSince(post.reports)} /></p>
+                  {caseControls("post",post.id)}
                   <div className="flex gap-2 mt-3 justify-end">
                     <button
                       onClick={() => withReason("Почему оставляете пост?", (reason) => dismissReports(post.id,reason))}
@@ -210,7 +250,7 @@ export default function ModerationPanel() {
               return (
                 <div key={comment.id} className="p-5 border-b border-gray-200 dark:border-neutral-800">
                   <div className="flex items-center gap-2 text-sm flex-wrap">
-                    <Link href={`/u/${cu.username}`} className="font-bold text-black dark:text-white hover:underline">@{cu.username}</Link>
+                    {cu && <Link href={`/u/${cu.username}`} className="font-bold text-black dark:text-white hover:underline">@{cu.username}</Link>}
                     <TimeAgo ts={comment.createdAt} className="text-xs text-gray-400 dark:text-neutral-500" />
                     <span className="text-xs text-gray-400 dark:text-neutral-500">· в посте</span>
                     <Link href={`/post/${post.id}?review=1`} className="text-xs font-semibold text-purple-600 dark:text-purple-400 hover:underline">
@@ -222,6 +262,7 @@ export default function ModerationPanel() {
                     {comment.reports.length} {plural(comment.reports.length, ["жалоба", "жалобы", "жалоб"])}: {reasonsSummary(comment.reports)}
                   </p>
                   <p className="text-xs text-gray-400 dark:text-neutral-500 mt-0.5">От {names(comment.reports)} · Первая жалоба <TimeAgo ts={waitingSince(comment.reports)} /></p>
+                  {caseControls("comment",comment.id)}
                   <div className="flex gap-2 mt-3 justify-end">
                     <button
                       onClick={() => withReason("Почему оставляете комментарий?", (reason) => dismissCommentReports(post.id,comment.id,reason))}
@@ -260,6 +301,7 @@ export default function ModerationPanel() {
                     {reports.length} {plural(reports.length, ["жалоба", "жалобы", "жалоб"])}: {accountReasonsSummary(reports)}
                   </p>
                   <p className="text-xs text-gray-400 dark:text-neutral-500 mt-0.5">От {accountReportNames(reports)} · Первая жалоба <TimeAgo ts={waitingSince(reports)} /></p>
+                  {caseControls("account",userId)}
                   <div className="mt-3 flex justify-end">
                     <button
                       onClick={() => withReason("Причина закрытия жалоб", (reason) => dismissAccountReports(userId,reason))}
@@ -366,6 +408,24 @@ export default function ModerationPanel() {
           </section>
         </div>}
       </div>
+
+      <dialog ref={reasonDialog} aria-labelledby="moderation-decision-title" onClose={()=>setDecision(undefined)}
+        className="m-auto w-[min(94vw,28rem)] rounded-[26px] border border-gray-200 bg-white p-5 text-black shadow-xl backdrop:bg-black/40 backdrop:backdrop-blur-sm dark:border-neutral-700 dark:bg-neutral-950 dark:text-white">
+        {decision && <form className="surface-enter grid gap-4" onSubmit={event=>{
+          event.preventDefault();
+          const reason = String(new FormData(event.currentTarget).get("reason") ?? "").trim();
+          if (!reason) return;
+          decision.apply(reason);
+          reasonDialog.current?.close();
+        }}>
+          <h2 id="moderation-decision-title" className="text-lg font-bold">{decision.label}</h2>
+          <textarea aria-label="Причина решения" name="reason" required maxLength={300} rows={4} className={inputClass} />
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className="rounded-full border px-4 py-2 text-sm font-semibold" onClick={()=>reasonDialog.current?.close()}>Отмена</button>
+            <button className={primaryBtn}>Подтвердить</button>
+          </div>
+        </form>}
+      </dialog>
 
     </div>
   );

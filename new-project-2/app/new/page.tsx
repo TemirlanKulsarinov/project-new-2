@@ -7,6 +7,7 @@ import type { PostMedia } from "@/lib/mediaStore";
 import { uploadSocialFile } from "@/lib/socialMedia";
 import type { PollInput, RevealMode } from "@/lib/social";
 import PostTagPicker from "@/components/PostTagPicker";
+import Avatar from "@/components/Avatar";
 import BackBar from "@/components/BackBar";
 import { cardClass, inputClass, primaryBtn } from "@/lib/ui";
 
@@ -65,7 +66,9 @@ function RevealLikesPicker({ value, onChange }: { value: number; onChange: (valu
   );
 }
 
-function PendingMediaPreview({ file, onRemove }: { file: File; onRemove: () => void }) {
+function PendingMediaPreview({ file, onRemove, displayName = file.name }: {
+  file: File; onRemove?: () => void; displayName?: string;
+}) {
   const [src, setSrc] = useState("");
 
   useEffect(() => {
@@ -85,20 +88,20 @@ function PendingMediaPreview({ file, onRemove }: { file: File; onRemove: () => v
     <div className="relative overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-neutral-700 dark:bg-neutral-900">
       {src && file.type.startsWith("image/") ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt={file.name} className="h-36 w-full object-cover" />
+        <img src={src} alt={displayName} className="h-36 w-full object-cover" />
       ) : src && file.type.startsWith("video/") ? (
         <video src={src} controls playsInline className="h-36 w-full bg-black object-contain" />
       ) : file.type.startsWith("audio/") && src ? (
         <div className="p-3">
-          <p className="mb-2 truncate text-xs font-semibold text-gray-600 dark:text-gray-300">{file.name}</p>
+          <p className="mb-2 truncate text-xs font-semibold text-gray-600 dark:text-gray-300">{displayName}</p>
           <audio src={src} controls preload="metadata" className="w-full" />
         </div>
       ) : (
         <div className="flex h-36 items-center justify-center px-3 text-center text-sm font-semibold text-gray-600 dark:text-gray-300">
-          {file.type.startsWith("audio/") ? "Аудио" : "Файл"} · {file.name}
+          {file.type.startsWith("audio/") ? "Аудио" : "Файл"} · {displayName}
         </div>
       )}
-      <div className="flex items-center justify-between gap-2 p-2">
+      {onRemove && <div className="flex items-center justify-between gap-2 p-2">
         <span className="min-w-0 truncate text-xs text-gray-500 dark:text-neutral-400">{file.name} · {size}</span>
         <button
           type="button"
@@ -108,7 +111,7 @@ function PendingMediaPreview({ file, onRemove }: { file: File; onRemove: () => v
         >
           Удалить
         </button>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -199,7 +202,7 @@ function DraftThumbnail({id}: {id: string}) {
 
 function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { draftId: string; onDraftChange: () => void; onPublishing: (busy: boolean) => void; onPublished: () => void }) {
   const router = useRouter();
-  const { addPost } = useContext(AppContext);
+  const { addPost,currentUser } = useContext(AppContext);
 
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -209,6 +212,8 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
   const [revealMode, setRevealMode] = useState<RevealMode>("likes");
   const [revealMinutes, setRevealMinutes] = useState(60);
   const [draftLoaded, setDraftLoaded] = useState(false);
+  const preview = useRef<HTMLDialogElement>(null);
+  const [previewOpen,setPreviewOpen] = useState(false);
   const [mediaFiles, setMediaFiles] = useState<File[]>([]);
   const [mediaError, setMediaError] = useState("");
   const [publishing, setPublishing] = useState(false);
@@ -331,7 +336,7 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
         let attachment = uploadedFiles.current.get(file);
         if (!attachment) {
           const uploaded = await uploadSocialFile(file,controller.signal,(percent)=>
-            setProgress((previous)=>previous.map((value,i)=>i===index ? percent : value)));
+            setProgress((previous)=>previous.map((value,i)=>i===index ? percent : value)),true);
           attachment = {...uploaded,kind:uploaded.mimeType.split("/")[0] as PostMedia["kind"]};
           uploadedFiles.current.set(file,attachment);
           setProgress((previous)=>previous.map((value,i)=>i===index ? 100 : value));
@@ -415,7 +420,7 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
               <div>
                 <h2 className="text-sm font-bold text-black dark:text-white">Медиа к публикации</h2>
                 <p className="mt-1 text-xs text-gray-500 dark:text-neutral-400">Фото, видео или аудио · до 5 файлов · хранятся на этом устройстве</p>
-                <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Медиа может раскрыть автора: проверьте, нет ли в кадре личных данных.</p>
+                <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Фото очищаются от геометок. Проверьте, видны ли в кадре лица или личные данные.</p>
               </div>
               <button type="button" onClick={() => mediaInput.current?.click()}
                 aria-label="Добавить фото, видео или аудио" title="Добавить медиа"
@@ -464,7 +469,9 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
           </div>
 
           {draftError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{draftError}</p>}
-          <div className="flex justify-end pt-1">
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <button type="button" className="rounded-full border px-4 py-2 text-sm font-semibold hover:border-purple-500"
+              onClick={()=>{setPreviewOpen(true);preview.current?.showModal();}}>Как увидит читатель</button>
             <button type="submit" disabled={!draftLoaded || publishing} className={primaryBtn}>
               {publishing ? "Сохраняем…" : retryUpload ? "Повторить загрузку и опубликовать" : "Опубликовать"}
             </button>
@@ -480,6 +487,33 @@ function PostComposer({ draftId, onDraftChange, onPublishing, onPublished }: { d
           </button>}
         </section>}
       </form>
+      <dialog ref={preview} onClose={()=>setPreviewOpen(false)} aria-labelledby="post-preview-title" className="m-auto max-h-[85dvh] w-[min(94vw,34rem)] rounded-[28px] border border-gray-200 bg-white p-5 text-black shadow-xl backdrop:bg-black/40 backdrop:backdrop-blur-sm dark:border-neutral-700 dark:bg-neutral-950 dark:text-white">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 id="post-preview-title" className="text-sm font-bold">Как увидит читатель</h2>
+          <button type="button" className="rounded-full border px-3 py-1 text-sm" onClick={()=>preview.current?.close()}>Закрыть</button>
+        </div>
+        <div className="surface-enter space-y-3 rounded-2xl bg-gray-50 p-4 dark:bg-neutral-900">
+          <div className="flex items-center gap-2 text-sm font-bold">
+            {revealMode === "public" ? <Avatar src={currentUser.image} sizeClass="size-8" /> :
+              <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-neutral-200 dark:bg-neutral-700">?</span>}
+            {revealMode === "public" ? `@${currentUser.username}` : "Анонимный автор"}
+          </div>
+          <h3 className="break-words text-lg font-bold">{title.trim() || "Заголовок"}</h3>
+          <p className="whitespace-pre-wrap break-words">{body.trim() || "Текст публикации"}</p>
+          {tags.length>0 && <p className="break-words text-sm text-purple-700 dark:text-purple-300">{tags.map(tag=>`#${tag}`).join(" ")}</p>}
+          {poll?.question.trim() && <div className="grid gap-2 rounded-xl border p-3 text-sm">
+            <strong>{poll.question}</strong>
+            {poll.options.filter(option=>option.trim()).map((option,index)=><span key={index}>{option}</span>)}
+          </div>}
+          {previewOpen && mediaFiles.length>0 && <div className="grid gap-2 sm:grid-cols-2">
+            {mediaFiles.map((file,index)=><PendingMediaPreview key={index} file={file}
+              displayName={revealMode !== "public" ? "Вложение" : file.type.startsWith("image/") ? "Фото.webp" : file.name} />)}
+          </div>}
+          {revealMode !== "public" && <p className="text-sm font-semibold text-purple-700 dark:text-purple-300">
+            {revealMode === "likes" ? `Лайков для раскрытия: ${revealLikes}` : `Раскрытие через ${revealMinutes} мин.`}
+          </p>}
+        </div>
+      </dialog>
     </div>
   );
 }

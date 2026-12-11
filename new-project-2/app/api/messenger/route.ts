@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 import { database, profileIdOffset as offset } from "@/lib/server/accounts";
 import { activeRestriction, SocialError, socialActor, transaction } from "@/lib/server/social";
+import { chatAccess, checkMessageRate, lockChat, requireChatAccess } from "@/lib/server/chatAccess";
 import { originAllowed } from "@/lib/server/requests";
 
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -59,6 +60,15 @@ export async function GET(request: NextRequest) {
         WHERE account_id=$1 AND scope=$2 AND target_id=$3 AND (until_at IS NULL OR until_at>now())`,[actor,scope,target]);
       return reply(rule ?? null);
     }
+    if (params.has("requests")) {
+      const {rows} = await db.query(`SELECT a.username
+        FROM public.chat_requests q JOIN public.accounts a ON a.id=q.sender_id
+        WHERE q.recipient_id=$1 AND q.status='pending' AND NOT EXISTS(
+          SELECT 1 FROM public.relationships b WHERE b.kind='block'
+          AND ((b.source_id=$1 AND b.target_id=q.sender_id) OR (b.source_id=q.sender_id AND b.target_id=$1)))
+        ORDER BY q.created_at DESC LIMIT 50`,[actor]);
+      return reply(rows);
+    }
     const group = params.get("group");
     if (group) {
       const groupId = id(Number(group));
@@ -89,7 +99,7 @@ export async function GET(request: NextRequest) {
           EXISTS(SELECT 1 FROM public.chat_typing WHERE account_id=$2 AND peer_id=$1 AND expires_at>now()
             AND NOT EXISTS(SELECT 1 FROM public.relationships WHERE kind='block' AND ((source_id=$1 AND target_id=$2) OR (source_id=$2 AND target_id=$1)))) AS typing
       `, [actor,peerId]);
-      return reply(status);
+      return reply({...status,...await chatAccess(db,actor,peerId)});
     }
     const call = params.get("call");
     if (call !== null) {
@@ -144,7 +154,10 @@ export async function POST(request: NextRequest) {
         const title = text(body.title,60);
         check(Array.isArray(body.members) && body.members.length >= 1 && body.members.length <= 20);
         const members = [...new Set<number>(body.members.map((value: unknown) => id(value,offset)))];
-        for (const peer of members) await peerAllowed(client,actor,peer);
+        for (const peer of members) {
+          await peerAllowed(client,actor,peer);
+          await requireChatAccess(client,actor,peer);
+        }
         const { rows: [group] } = await client.query("INSERT INTO public.chat_groups(title) VALUES ($1) RETURNING id", [title]);
         await client.query("INSERT INTO public.chat_group_members VALUES ($1,$2,'owner')", [group.id,actor]);
         await client.query("INSERT INTO public.chat_group_members SELECT $1,member,'member' FROM unnest($2::int[]) member", [group.id,members]);
@@ -155,6 +168,13 @@ export async function POST(request: NextRequest) {
         await client.query("SELECT id FROM public.chat_groups WHERE id=$1 FOR UPDATE", [group]);
         const role = await groupRole(client,actor,group);
         if (body.action === "groupMessage") {
+          const key = body.clientKey ?? null;
+          if (key !== null) {
+            check(typeof key === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(key));
+            const {rows:[existing]} = await client.query("SELECT id FROM public.chat_group_messages WHERE group_id=$1 AND sender_id=$2 AND client_key=$3",[group,actor,key]);
+            if (existing) return {id:existing.id};
+          }
+          await checkMessageRate(client,actor);
           const content = text(body.text,1000);
           const parent = body.replyTo == null ? null : id(body.replyTo);
           let repliedTo: number | null = null;
@@ -163,7 +183,7 @@ export async function POST(request: NextRequest) {
             check(original,"Сообщение для ответа недоступно.",404);
             repliedTo = original.sender_id;
           }
-          await client.query("INSERT INTO public.chat_group_messages(group_id,sender_id,text,reply_id) VALUES ($1,$2,$3,$4)", [group,actor,content,parent]);
+          const {rows:[message]} = await client.query("INSERT INTO public.chat_group_messages(group_id,sender_id,text,reply_id,client_key) VALUES ($1,$2,$3,$4,$5) RETURNING id", [group,actor,content,parent,key]);
           const mentions = [...new Set(Array.from(content.matchAll(/(?:^|[^\w@])@([a-z0-9_]+)/gi), match => match[1].toLowerCase()))];
           await client.query(`INSERT INTO public.notifications(account_id,from_account_id,kind,detail)
             SELECT a.id,$2,CASE WHEN a.username=ANY($3::text[]) OR a.id=$5 THEN 'mention' ELSE 'message' END,$4
@@ -172,6 +192,7 @@ export async function POST(request: NextRequest) {
               AND rule.target_id=$1 AND (rule.until_at IS NULL OR rule.until_at>now())
             WHERE m.group_id=$1 AND a.id<>$2 AND (rule.mode IS NULL OR rule.mode='mentions' AND (a.username=ANY($3::text[]) OR a.id=$5))`,
             [group,actor,mentions,`group:${group}`,repliedTo]);
+          return {id:message.id};
         } else {
           const peer = id(body.peer,offset);
           check(peer !== actor && role !== "member", "Недостаточно прав.", 403);
@@ -181,6 +202,8 @@ export async function POST(request: NextRequest) {
           } else {
             check(body.role === "member" || body.role === "admin" && role === "owner");
             await peerAllowed(client,actor,peer);
+            const existing = await client.query("SELECT 1 FROM public.chat_group_members WHERE group_id=$1 AND account_id=$2",[group,peer]);
+            if (!existing.rowCount) await requireChatAccess(client,actor,peer);
             await client.query(`INSERT INTO public.chat_group_members VALUES ($1,$2,$3)
               ON CONFLICT(group_id,account_id) DO UPDATE SET role=EXCLUDED.role
               WHERE chat_group_members.role<>'owner' AND (chat_group_members.role='member' OR $4='owner')`, [group,peer,body.role,role]);
@@ -202,8 +225,31 @@ export async function POST(request: NextRequest) {
         return {};
       }
       const peer = id(body.peer,offset);
+      await lockChat(client,actor,peer);
       await peerAllowed(client,actor,peer);
+      if (!["requestChat","decideChat","pin"].includes(body.action)) await requireChatAccess(client,actor,peer);
       switch (body.action) {
+        case "requestChat": {
+          const access = await chatAccess(client,actor,peer);
+          if (access.allowed || access.outgoing === "pending") return {};
+          check(access.incoming !== "pending", "Примите входящий запрос в чате.", 409);
+          const {rows:[{total}]} = await client.query<{total:number}>(`
+            SELECT count(*)::int AS total FROM public.chat_requests
+            WHERE sender_id=$1 AND created_at>now()-interval '24 hours'
+          `,[actor]);
+          check(total<10, "За сутки можно отправить до десяти запросов.", 429);
+          const result = await client.query(`INSERT INTO public.chat_requests(sender_id,recipient_id)
+            VALUES ($1,$2) ON CONFLICT(sender_id,recipient_id) DO NOTHING`,[actor,peer]);
+          check(result.rowCount, "Запрос уже рассмотрен.", 409);
+          return {};
+        }
+        case "decideChat": {
+          check(body.accept === true || body.accept === false);
+          const result = await client.query(`UPDATE public.chat_requests SET status=$3,decided_at=now()
+            WHERE sender_id=$1 AND recipient_id=$2 AND status='pending'`,[peer,actor,body.accept ? "accepted" : "declined"]);
+          check(result.rowCount,"Запрос уже рассмотрен или недоступен.",409);
+          return {};
+        }
         case "typing":
           if (body.active === false) await client.query("DELETE FROM public.chat_typing WHERE account_id=$1 AND peer_id=$2", [actor,peer]);
           else await client.query(`INSERT INTO public.chat_typing VALUES ($1,$2,now() + interval '5 seconds')
@@ -222,6 +268,7 @@ export async function POST(request: NextRequest) {
           return {};
         }
         case "forward": {
+          await checkMessageRate(client,actor);
           const source = id(body.message);
           const { rows: [copy] } = await client.query(`INSERT INTO public.messages(sender_id,recipient_id,text,forwarded)
             SELECT $1,$2,text,true FROM public.messages WHERE id=$3 AND $1 IN(sender_id,recipient_id) RETURNING id`, [actor,peer,source]);
